@@ -1,7 +1,5 @@
 # Tierly
 
-<p align="center"><img src="docs/assets/tierly-logo.png" alt="Tierly" width="420"></p>
-
 Tierly is a Claude Code plugin that plans larger tasks, routes work to suitable Claude tiers,
 checks non-trivial changes with a watcher, and reports what ran. It runs only when you invoke it.
 
