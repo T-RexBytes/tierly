@@ -1,15 +1,19 @@
-# Manual release checks
+# Manual checks (historical)
 
-Work through these checks by hand in a real interactive Claude Code session before a release.
-Use a scratch project for each check. Start Claude Code from the repository with
-`claude --plugin-dir ./plugins/tierly`.
+These checks were written for manual runs of the former Tierly plugin, in a real interactive
+Claude Code session with a scratch project for each one. Not all of them were completed before
+the snapshot. Nothing here runs from this repo. To try one, first reconstruct a plugin by hand
+from [examples/orchestration/](../examples/orchestration/README.md); otherwise read these as a
+record of what was intended.
+
+The commands below are written as they would have been typed in the former setup.
 
 ## V3: Approval keeps the Opus model override
 
 **Proves:** Approving the plan through the AskUserQuestion card keeps the orchestrator on Opus
 for the rest of that turn.
 
-**Setup:** Use a scratch project and start `claude --plugin-dir ./plugins/tierly`.
+**Setup:** A scratch project and a Claude Code session running the reconstructed prototypes.
 
 **Steps:**
 
@@ -32,7 +36,7 @@ newest session transcript.
 **Proves:** The behavior is understood when the account cannot use Opus.
 
 **Setup:** This check is optional. It is only possible with an account or setting that cannot use
-Opus. Use a scratch project and start `claude --plugin-dir ./plugins/tierly`.
+Opus. A scratch project and a Claude Code session running the reconstructed prototypes.
 
 **Steps:**
 
@@ -49,7 +53,7 @@ Opus. Use a scratch project and start `claude --plugin-dir ./plugins/tierly`.
 
 **Proves:** Whether the Agent tool result exposes token usage to the orchestrator.
 
-**Setup:** Use a scratch project and start `claude --plugin-dir ./plugins/tierly`.
+**Setup:** A scratch project and a Claude Code session running the reconstructed prototypes.
 
 **Steps:**
 
@@ -70,8 +74,8 @@ beyond those the task needs are created.
 
 **Proves:** A task that needs a configured user MCP server can name and use that tool.
 
-**Setup:** Configure the MCP server in the scratch project or account before starting Claude Code.
-Start `claude --plugin-dir ./plugins/tierly`.
+**Setup:** Configure the MCP server in the scratch project or account before starting Claude Code,
+then start a session running the reconstructed prototypes.
 
 **Steps:**
 
@@ -91,7 +95,7 @@ Start `claude --plugin-dir ./plugins/tierly`.
 
 **Proves:** Later turns after a Tierly run use the session's own model without subagent routing.
 
-**Setup:** Use a scratch project and start `claude --plugin-dir ./plugins/tierly`.
+**Setup:** A scratch project and a Claude Code session running the reconstructed prototypes.
 
 **Steps:**
 
@@ -109,8 +113,8 @@ Start `claude --plugin-dir ./plugins/tierly`.
 
 **Proves:** A denied permission blocks the task without an alternate route around the denial.
 
-**Setup:** Use a disposable scratch project and start `claude --plugin-dir ./plugins/tierly`.
-Choose an action that will cause Claude Code to show a permission prompt.
+**Setup:** A disposable scratch project and a Claude Code session running the reconstructed
+prototypes. Choose an action that will cause Claude Code to show a permission prompt.
 
 **Steps:**
 
@@ -131,7 +135,7 @@ that denied write.
 
 **Proves:** Tierly does not change settings, permissions, environment variables, or other plugins.
 
-**Setup:** Use a scratch project and start `claude --plugin-dir ./plugins/tierly`.
+**Setup:** A scratch project and a Claude Code session running the reconstructed prototypes.
 
 **Steps:**
 
@@ -147,5 +151,5 @@ that denied write.
 
 ## Recording results
 
-Copy the V1, V3, and V4 results into BUILD-SPEC.md section 13. Copy the E7, E8, and E10 results
-into the release PR.
+The BUILD-SPEC status table in section 13 is the historical record for V1, V3 and V4. Record any
+new result in the same place or in an issue.

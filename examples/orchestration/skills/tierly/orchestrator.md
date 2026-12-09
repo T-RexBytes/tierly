@@ -1,11 +1,11 @@
----
-name: tierly
-description: Plan-first, cost-aware orchestration for multi-step work. Breaks the request into micro-tasks, scores how much attention each one needs, routes each to the cheapest Claude model and effort that can do it well (Haiku, Sonnet or Opus subagents), verifies results with an independent watcher, escalates failures one tier up, and reports. Runs only when the user types /tierly.
-disable-model-invocation: true
-argument-hint: "[--plan-only] [--yes] [--no-recon] [--profile budget|balanced|quality] [--parallel N] <task>"
-model: opus
-effort: medium
----
+# tierly
+
+- Name: tierly
+- Description: Plan-first, cost-aware orchestration for multi-step work. Breaks the request into micro-tasks, scores how much attention each one needs, routes each to the cheapest Claude model and effort that can do it well (Haiku, Sonnet or Opus subagents), verifies results with an independent watcher, escalates failures one tier up, and reports. Runs only when the user types /tierly.
+- Model: opus
+- Effort: medium
+- Argument hint: "[--plan-only] [--yes] [--no-recon] [--profile budget|balanced|quality] [--parallel N] <task>"
+- Disable model invocation: true
 
 # Tierly: cost-aware orchestration
 

@@ -6,18 +6,19 @@
 
 - [ ] Docs or templates
 - [ ] Validator, tests or CI
-- [ ] Prompts (SKILL.md, agents, reference files)
+- [ ] Prompts (orchestrator.md, agents, reference files)
 - [ ] Routing (tiers, models, effort, bands, floors, watcher policy)
-- [ ] New feature or flag (issue agreed first)
+- [ ] Something else (explain above)
 
 ## Checklist
 
 - [ ] `python scripts/validate_repo.py` passes
 - [ ] `python -m pytest -q` passes
-- [ ] Docs updated (spec, README, CHANGELOG under "Unreleased")
-- [ ] Behavioral evals run and listed below (if prompts changed)
-- [ ] Benchmark before/after attached (if routing changed)
-- [ ] No hooks, settings, MCP/LSP servers, monitors or `bin/` added to the plugin
+- [ ] Docs updated (spec, README, dated entry in CHANGELOG.md)
+- [ ] Eval or benchmark evidence attached where it applies
+- [ ] No hooks, settings, MCP/LSP servers, monitors or executables added to the repo or the
+      prototypes
+- [ ] No install instructions or plugin manifests reintroduced
 
 ## Evidence
 

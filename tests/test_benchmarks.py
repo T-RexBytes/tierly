@@ -35,6 +35,11 @@ def test_unknown_task_id_rejected() -> None:
         rb.load_tasks({"T99"})
 
 
+def test_plugin_dir_points_at_the_example_layout() -> None:
+    # The tierly variant is historical: point at the example dir, never at plugins/tierly.
+    assert rb.PLUGIN_DIR == REPO / "examples" / "orchestration"
+
+
 @pytest.mark.parametrize(("auth", "auth_flags"), [
     ("api-key", ["--bare"]),
     ("subscription", ["--setting-sources", "project,local", "--strict-mcp-config"]),

@@ -4,7 +4,11 @@
 Runs each task in two variants, with a fresh fixture copy for each run:
 
 * baseline: plain Claude Code on Opus, no plugin
-* tierly: the same prompt through `/tierly:tierly --yes`, with the plugin loaded
+* tierly: the same prompt through `/tierly:tierly --yes`, with a Tierly plugin dir loaded
+
+The tierly variant is historical and manual: Tierly ships as the example under
+examples/orchestration, not as an installable plugin, so `--plugin-dir` needs a plugin
+reconstructed from that example before this variant can run.
 
 Both variants use `claude -p ... --output-format stream-json --verbose`, which reports `total_cost_usd`
 (a client-side estimate). Each task's check script decides pass or fail.
@@ -37,7 +41,8 @@ from typing import Any
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent
-PLUGIN_DIR = REPO_ROOT / "plugins" / "tierly"
+# The example layout; `--plugin-dir` still needs an installable plugin reconstructed from it.
+PLUGIN_DIR = REPO_ROOT / "examples" / "orchestration"
 VARIANTS = ("baseline", "tierly")
 DEFAULT_BASELINE_EFFORT = "medium"
 DEFAULT_AUTH = "api-key"

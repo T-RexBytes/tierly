@@ -1,12 +1,19 @@
 # Benchmarks
 
-Measures whether Tierly lowers cost **without** lowering quality. Each task runs in two
-variants, with a fresh fixture copy for each run. The commands below use the default auth mode.
+Measures whether the Tierly routing idea lowered cost **without** lowering quality. Each task
+runs in two variants, with a fresh fixture copy for each run. The commands below use the default
+auth mode.
+
+The Tierly variant is **historical and manual**. It launched the former plugin. The harness points
+its plugin flag at `examples/orchestration/`, which holds plain Markdown and is not a plugin, so
+the variant needs a plugin reconstructed by hand in a separate directory, with the harness pointed
+at it. See [examples/orchestration/README.md](../examples/orchestration/README.md). Only the
+baseline variant runs as-is.
 
 | Variant | Command |
 |---|---|
 | baseline | `claude --bare -p "<prompt>" --model opus --effort medium --output-format stream-json --verbose ...` |
-| tierly | `claude --bare -p "/tierly:tierly --yes <prompt>" --model opus --plugin-dir ./plugins/tierly --output-format stream-json --verbose ...` |
+| tierly (historical) | the former plugin's command with `--yes`, loaded from a hand-rebuilt plugin outside this repo |
 
 The harness records `total_cost_usd` and per-model usage from the JSON stream (client-side
 estimates) and runs the task's check script for pass or fail.
@@ -18,15 +25,15 @@ python benchmarks/run_benchmark.py --dry-run          # print the commands, run 
 export ANTHROPIC_API_KEY=...                           # bare mode needs an API key
 python benchmarks/run_benchmark.py --out results.jsonl
 python benchmarks/run_benchmark.py --repeat 3 --baseline-effort high --out results.jsonl
-python benchmarks/run_benchmark.py --tasks T01 --variants tierly
+python benchmarks/run_benchmark.py --tasks T01 --variants tierly   # needs a rebuilt plugin
 ```
 
 The default `--auth api-key` uses `--bare` and requires `ANTHROPIC_API_KEY`. If you have a Claude
 subscription, sign in to Claude Code and use `--auth subscription`. Both variants then use
-`--setting-sources project,local --strict-mcp-config`, and the Tierly variant loads the plugin for
-that session. The harness verifies the plugin's `tierly:tierly` command appears in the session init
-event; a Tierly run without it is marked invalid and failed. `CLAUDE.md` in your home directory
-still loads in subscription mode, for both variants equally.
+`--setting-sources project,local --strict-mcp-config`. In the former setup the Tierly variant
+loaded the plugin for that session, and the harness checked that the plugin's command appeared in
+the session init event; a Tierly run without it was marked invalid and failed. `CLAUDE.md` in
+your home directory still loads in subscription mode, for both variants equally.
 Subscription runs count against your plan's usage limits, so start with a small pilot.
 The reported dollar amounts are CLI list-price estimates for comparison only.
 

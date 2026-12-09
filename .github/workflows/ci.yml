@@ -1,8 +1,14 @@
 name: CI
 
+# Trigger design:
+#   * push to main          -> core gate only (decent: validator + tests)
+#   * push to update/**     -> core gate plus the strict jobs (markdown, links, spelling, sweep)
+#   * pull_request          -> core gate plus the strict jobs, so a PR to main must pass them
+# The strict jobs are required for any update/sub-branch and for PRs; plain pushes to main
+# run only the core gate.
 on:
   push:
-    branches: [main]
+    branches: [main, "update/**"]
   pull_request:
 
 permissions:
@@ -13,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  core:
     name: Repo validator and tests
     runs-on: ubuntu-latest
     steps:
@@ -26,32 +32,9 @@ jobs:
       - run: python scripts/validate_repo.py
       - run: python -m pytest -q
 
-  plugin-validate:
-    name: Official plugin validation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - run: npm install -g @anthropic-ai/claude-code
-      - name: Validate marketplace
-        run: claude plugin validate .
-        env:
-          DISABLE_AUTOUPDATER: "1"
-      - name: Validate plugin
-        run: |
-          # --profile needs a newer CLI than npm may ship; fall back to the standard checks.
-          if claude plugin validate --help | grep -q -- '--profile'; then
-            claude plugin validate ./plugins/tierly --profile directory
-          else
-            claude plugin validate ./plugins/tierly
-          fi
-        env:
-          DISABLE_AUTOUPDATER: "1"
-
   markdown:
     name: Markdown lint
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +44,7 @@ jobs:
 
   links:
     name: Link check (offline)
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +55,7 @@ jobs:
 
   spelling:
     name: Spelling
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,3 +64,39 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install "codespell>=2.3,<3"
       - run: codespell
+
+  sweep:
+    name: Install-artifact sweep
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No installable plugin artifacts
+        run: |
+          set -euo pipefail
+          fail=0
+          if [ -e .claude-plugin/marketplace.json ]; then
+            echo "::error file=.claude-plugin/marketplace.json::Tierly is an example, not a plugin; the marketplace manifest must not exist"
+            fail=1
+          fi
+          if [ -d examples/orchestration/.claude-plugin ]; then
+            echo "::error::examples/orchestration/.claude-plugin must not exist"
+            fail=1
+          fi
+          artifacts="$(find examples \( -name plugin.json -o -name SKILL.md \) -print)"
+          if [ -n "$artifacts" ]; then
+            echo "::error::installable artifacts found under examples (use orchestrator.md, not SKILL.md):"
+            echo "$artifacts"
+            fail=1
+          fi
+          exit "$fail"
+      - name: No plugin install instructions
+        run: |
+          set -euo pipefail
+          for file in README.md CONTRIBUTING.md; do
+            [ -f "$file" ] || { echo "::error::$file is missing"; exit 1; }
+          done
+          if grep -nEi '/plugin (install|marketplace)|claude plugin (install|validate)' README.md CONTRIBUTING.md; then
+            echo "::error::README.md/CONTRIBUTING.md must not tell readers to install Tierly as a plugin"
+            exit 1
+          fi
