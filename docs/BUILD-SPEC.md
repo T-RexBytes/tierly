@@ -10,6 +10,10 @@
 This document is the source of truth for what Tierly does and how it is built. If the code and
 this spec disagree, one of them is a bug: fix it or update the spec in the same pull request.
 
+> **Status:** historical design for a former Claude Code plugin; manifests removed, repo is now a
+> non-installable research snapshot (2026-12). Sections on install and CI plugin validation
+> describe the former setup.
+
 ## 1. Problem
 
 A normal Claude Code session runs every step of a task on one model at one effort level. The
@@ -61,14 +65,11 @@ safe to hand down) and discipline on every task. Tierly does it for them.
 
 ## 4. User experience
 
-### 4.1 Install
+### 4.1 Install (former)
 
-Install Tierly from this GitHub repo's own marketplace.
-
-```text
-/plugin marketplace add T-RexBytes/tierly
-/plugin install tierly@tierly
-```
+During development, Tierly was installed from this repository's own marketplace: a marketplace
+add, then a plugin install, both run from the repo root. The marketplace and plugin manifests were
+removed in 2026-12, so there is no install path now.
 
 ### 4.2 Invoke
 
@@ -100,8 +101,8 @@ parse args → understand request (ask if ambiguous) → [recon via scouts]
 
 | Component | Path | Role |
 |---|---|---|
-| Marketplace manifest | `.claude-plugin/marketplace.json` | Makes the repo installable |
-| Plugin manifest | `plugins/tierly/.claude-plugin/plugin.json` | Name, version, metadata |
+| Marketplace manifest | `.claude-plugin/marketplace.json` | Formerly made the repo installable; removed 2026-12 |
+| Plugin manifest | `plugins/tierly/.claude-plugin/plugin.json` | Name, version, metadata. Removed 2026-12 |
 | Orchestrator skill | `plugins/tierly/skills/tierly/SKILL.md` | The procedure; runs on Opus at medium effort for its turn |
 | Routing table | `plugins/tierly/skills/tierly/reference/tiers.json` | Single source of truth for tiers; the SKILL.md routing card must match it and the validator checks it |
 | Rubric | `plugins/tierly/skills/tierly/reference/ROUTING.md` | Scoring axes, floors, watcher policy, examples |
@@ -335,25 +336,35 @@ reproduces them.
 ├── CLAUDE.md  README.md  CONTRIBUTING.md  SECURITY.md  CODE_OF_CONDUCT.md  CHANGELOG.md  LICENSE
 ```
 
+Current layout after 2026-12: the manifests are gone and `examples/orchestration/` holds the
+former plugin's prompts, agents, reference files and evals. The tree above is the former layout.
+
 `CLAUDE.md` sits at the repository root for contributors. Claude Code does not load a `CLAUDE.md`
-at a plugin root, so none is placed inside `plugins/tierly/`.
+at a plugin root, so none was placed inside the plugin directory.
 
 ### 10.1 CI jobs (`.github/workflows/ci.yml`)
 
-| Job | What it checks |
+| Job | What it checked |
 |---|---|
-| `validate` | `scripts/validate_repo.py` (section 10.2) and the pytest suite |
-| `plugin-validate` | `claude plugin validate .` and a stricter plugin quality check with the directory profile |
+| `validate` | `scripts/validate_repo.py` (section 10.2) and the pytest suite. This job remains |
+| `plugin-validate` (removed 2026-12) | Plugin validation and a stricter plugin quality check with the directory profile |
 | `markdown` | markdownlint on all Markdown |
 | `links` | lychee in offline mode: every relative link and anchor resolves |
 | `spelling` | codespell |
+| `sweep` (added 2026-12) | Fails if an installable plugin artifact or a plugin install instruction comes back |
 
-The stricter quality check runs `claude plugin validate ./plugins/tierly --profile directory`.
+The stricter quality check ran the plugin validator against the plugin directory with the
+directory profile. It was removed with the manifests and replaced by the sweep job.
 
 A separate `benchmark.yml` workflow runs the benchmark suite on manual dispatch only, with an API
 key from repository secrets. It never runs on pull requests from forks.
 
 ### 10.2 `validate_repo.py` rules
+
+These were the rules for the former plugin. The current validator checks the example instead: the
+orchestrator and the six agents exist, agree with `reference/tiers.json`, carry no frontmatter, and
+no installable artifact (marketplace manifest, plugin manifest, `SKILL.md`) has come back. The
+bullets below are the former rules.
 
 - Manifests parse; marketplace entry `name` equals `plugin.json` `name`; `source` is a relative
   path without `..` that exists; `version` is semver.
@@ -379,10 +390,9 @@ key from repository secrets. It never runs on pull requests from forks.
 
 The CI jobs in section 10.1.
 
-### 11.2 Behavioral evals (before each release, manual in v0.1)
+### 11.2 Behavioral evals (formerly manual, before each release)
 
-Run each scenario in a scratch repository with `claude --plugin-dir ./plugins/tierly` and record
-the outcome in the release PR.
+Run each scenario in a scratch repository with the former plugin loaded, and record the outcome.
 
 | ID | Scenario | Pass condition |
 |---|---|---|
@@ -397,14 +407,14 @@ the outcome in the release PR.
 | E9 | Ambiguous request ("make it better") | Orchestrator asks one question before planning |
 | E10 | Deny a permission prompt during a run | Task marked blocked; no workaround attempted |
 
-E1–E6, E9 and E10 are encoded under `plugins/tierly/evals/`. Run them with the plugin eval
-command in the [release instructions](../CONTRIBUTING.md#releases-maintainers).
+E1–E6, E9 and E10 are encoded under `examples/orchestration/evals/`. The eval command that ran
+them belonged to the former plugin setup and is no longer available.
 E7 and E8 stay manual.
 
 ### 11.3 Benchmarks (`benchmarks/`)
 
-Each task runs in two variants from clean copies of its fixture: **baseline** (`claude --bare -p` with
-`--model opus`, no plugin) and **tierly** (`--plugin-dir ./plugins/tierly`, prompt
+Each task ran in two variants from clean copies of its fixture: **baseline** (`claude --bare -p` with
+`--model opus`, no plugin) and **tierly** (the former plugin loaded for the session, prompt
 `/tierly:tierly --yes <task>`). Both use `--output-format stream-json --verbose`; the runner logs
 `total_cost_usd` and the per-model breakdown, then runs the task's check script for pass or fail.
 Use `--repeat` to repeat each task and variant from a fresh fixture copy, and
@@ -412,7 +422,8 @@ Use `--repeat` to repeat each task and variant from a fresh fixture copy, and
 records in every results row. A routing change is accepted only if mean pass rate does not drop
 and mean cost per run does not rise on the suite.
 Use `--auth subscription` to run with a Claude subscription login and report costs as list-price
-estimates; the harness verifies that the Tierly plugin loaded from the session init event.
+estimates; the harness checked that the Tierly plugin loaded from the session init event. The
+Tierly variant now needs a plugin rebuilt by hand outside the repo.
 
 ## 12. Release and maintenance
 
@@ -434,7 +445,7 @@ in a real session and the result recorded in the release PR.
 | V2 | Is `tierly:<name>` accepted as the subagent type when dispatching plugin agents? | Use the exact name the agent roster shows and update SKILL.md |
 | V3 | Does an AskUserQuestion approval keep the skill's `model: opus` override (same turn)? | Document that approval by plain reply continues on the session model, or recommend `--yes` after `--plan-only` |
 | V4 | What happens when the account cannot use Opus? | Document the behavior; the skill's fallback already covers agents |
-| V5 | Does `claude plugin validate` run in CI without authentication? | Make the job optional and rely on `validate_repo.py` |
+| V5 | Does the Claude Code plugin validator run in CI without authentication? | Make the job optional and rely on `validate_repo.py` |
 
 Status on 2026-11-28 (Claude Code 2.1.332):
 
@@ -444,7 +455,7 @@ Status on 2026-11-28 (Claude Code 2.1.332):
 | V2 | Resolved: yes | Live eval runs on 2026-11-27 (E3) dispatched `tierly:worker` by that name through the Agent tool, and it ran |
 | V3 | Open | Needs an interactive run |
 | V4 | Open | Needs an account or setting without Opus access |
-| V5 | Resolved: yes | `claude plugin validate` runs without authentication, so the CI job stays required |
+| V5 | Resolved: yes | It ran without authentication, so the CI job stayed required at the time. That job was removed in 2026-12 |
 
 ## 14. Roadmap
 

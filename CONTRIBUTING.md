@@ -1,7 +1,8 @@
 # Contributing to Tierly
 
-Thanks for helping. Tierly is used to make decisions about other people's money and code, so the
-bar for changes is evidence, not opinion. Please read this page before opening a pull request.
+Thanks for helping. Tierly is a research snapshot: the prompts, the benchmark harness and the
+recorded results of an experiment that was never released. The bar for changes is evidence, not
+opinion. Please read this page before opening a pull request.
 
 ## Ground rules
 
@@ -9,6 +10,8 @@ bar for changes is evidence, not opinion. Please read this page before opening a
   CLAUDE.md are not negotiable in a PR; changing one needs an issue and maintainer agreement first.
 - One logical change per PR. Small PRs get reviewed faster.
 - Be kind. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Keep the snapshot honest. Do not add install instructions, plugin manifests or release
+  language. The manifests were removed in 2026-12; see [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md).
 
 ## Development setup
 
@@ -20,16 +23,11 @@ python scripts/validate_repo.py
 python -m pytest -q
 ```
 
-See [docs/MANUAL-CHECKS.md](docs/MANUAL-CHECKS.md) and
-[docs/HANDOFF.md](docs/HANDOFF.md) for manual release checks and maintainer status.
+The prototypes under `examples/orchestration/` are Markdown only; nothing in the repo loads them.
+See [its README](examples/orchestration/README.md) if you want to rebuild a local plugin to rerun
+an experiment. That is a manual reconstruction, not a supported path.
 
-Try the plugin from your clone without installing it:
-
-```bash
-claude --plugin-dir ./plugins/tierly
-```
-
-Then run `/tierly --plan-only <some task>` in a scratch project.
+Manual checks written for the former plugin are in [docs/MANUAL-CHECKS.md](docs/MANUAL-CHECKS.md).
 
 ## Kinds of change
 
@@ -37,12 +35,11 @@ Then run `/tierly --plan-only <some task>` in a scratch project.
 |---|---|
 | Docs, typos, templates wording | CI green |
 | Validator or tests | CI green; a test for each new rule |
-| Prompt changes (SKILL.md, agents, reference files) | CI green; the behavioral evals they affect (BUILD-SPEC 11.2) run and reported in the PR |
-| Routing (tiers, models, effort, bands, floors, watcher policy) | Everything above, plus benchmark results before and after (see below) |
-| New flag or feature | An issue agreed first; spec update in the same PR |
-| New frontmatter key | A link to the Claude Code docs that defines it; validator allowlist updated |
+| Prompt changes (orchestrator.md, agents, reference files) | CI green; any behavioral eval you could reproduce, with the result in the PR |
+| Routing (tiers, models, effort, bands, floors, watcher policy) | Everything above, plus benchmark evidence (see below) |
+| Anything else (new tool, script, dependency) | An issue agreed first; spec update in the same PR |
 
-The SKILL.md routing card must match `tiers.json`, and the validator checks it.
+The routing card in `orchestrator.md` must match `tiers.json`, and the validator checks it.
 
 ## Routing changes need benchmark evidence
 
@@ -51,8 +48,9 @@ The SKILL.md routing card must match `tiers.json`, and the validator checks it.
 3. Paste both summary tables in the PR.
 
 A routing change is accepted only if the pass rate does not drop and total cost does not rise.
-Running benchmarks needs an Anthropic API key and costs money; maintainers can run it for you on
-request.
+Running benchmarks needs an Anthropic API key and costs money. The Tierly variant now needs a
+plugin rebuilt by hand from `examples/orchestration/` in a separate directory, so in practice a
+change is judged on the baseline rows and on reasoning about the routing table.
 
 ## Commit messages
 
@@ -65,28 +63,23 @@ The PR template repeats this list.
 
 - [ ] `python scripts/validate_repo.py` passes
 - [ ] `python -m pytest -q` passes
-- [ ] Docs updated (spec, README, CHANGELOG under "Unreleased")
-- [ ] Behavioral evals run if prompts changed
-- [ ] Benchmark before/after attached if routing changed
-- [ ] No hooks, settings, MCP/LSP servers, monitors or `bin/` added to the plugin
+- [ ] Docs updated (spec, README, and a dated entry in CHANGELOG.md)
+- [ ] Eval or benchmark evidence attached where it applies
+- [ ] No hooks, settings, MCP/LSP servers, monitors or executables added to the repo or the
+      prototypes
+- [ ] No install instructions or plugin manifests reintroduced
 
-## Releases (maintainers)
+## Snapshot maintenance
 
-1. Move "Unreleased" entries in `CHANGELOG.md` under the new version.
-2. Bump `version` in `plugins/tierly/.claude-plugin/plugin.json`.
-3. Run behavioral evals E1–E10 and the benchmark suite; record results in the release PR.
-4. Merge, tag `vX.Y.Z`, publish a GitHub release with the changelog section.
-5. Work through
-   [docs/MANUAL-CHECKS.md](docs/MANUAL-CHECKS.md) in an interactive session and record the
-   results.
+There is no release process. The plugin was never released, no version tags exist, and the plugin
+manifests were deleted in 2026-12. Maintenance means keeping the validator and tests green, the
+links and spelling clean, and the docs accurate about what was and was not measured.
 
-Run the automated behavioral evals with the following command.
-
-```bash
-claude plugin eval ./plugins/tierly --scaffold --allow-tools "Write,Edit,Bash(python -m pytest*)" --ablation none --no-publish
-```
+If someone asks for the former plugin behavior, point them at
+[docs/BUILD-SPEC.md](docs/BUILD-SPEC.md) for the design and
+[docs/BENCHMARK-RESULTS.md](docs/BENCHMARK-RESULTS.md) for what the pilot found. Do not describe
+this repository as installable.
 
 ## Reporting bugs and proposing features
 
 Use the issue templates. Security problems go to [SECURITY.md](SECURITY.md), not public issues.
-

@@ -1,11 +1,15 @@
-# Tierly MVP (v0.1.0)
+# Tierly MVP scope (0.1.0, never released)
 
-The smallest release that proves the core claim: **routing micro-tasks to cheaper Claude tiers,
-with an independent watcher, cuts cost without losing quality, and never gets in the user's way.**
+This was the smallest release that would have tested the core claim: **routing micro-tasks to
+cheaper Claude tiers, with an independent watcher, cuts cost without losing quality, and never
+gets in the user's way.**
+
+It never shipped. The measured pilot found higher cost on two small tasks, with the same pass
+rate; see [BENCHMARK-RESULTS.md](BENCHMARK-RESULTS.md). This page is kept as a design record.
 
 Full technical detail: [BUILD-SPEC.md](BUILD-SPEC.md).
 
-## 1. Who it is for
+## 1. Who it was for
 
 Claude Code users on API billing or a subscription who run multi-step coding and knowledge tasks
 and want lower spend or slower usage-limit burn without supervising model choice by hand.
@@ -14,7 +18,7 @@ and want lower spend or slower usage-limit burn without supervising model choice
 
 | ID | As a user, I want to... | So that... |
 |---|---|---|
-| U1 | type `/tierly <task>` and get the task done | I do not pick models and effort myself |
+| U1 | give one command a task and get it done | I do not pick models and effort myself |
 | U2 | see the plan (tasks, tiers, cost index) before anything runs | I stay in control of spend |
 | U3 | approve, edit, switch to a budget profile, or cancel the plan | the run matches my priorities |
 | U4 | trust that cheap tiers did not cut corners | quality matches what I would get from Opus |
@@ -24,8 +28,8 @@ and want lower spend or slower usage-limit burn without supervising model choice
 
 ## 3. In scope
 
-1. Plugin installable from GitHub through a Claude Code marketplace.
-2. One skill, `/tierly`, with flags `--plan-only`, `--yes`, `--no-recon`, `--profile`,
+1. A Claude Code plugin, loadable from a local clone during development.
+2. One skill, invoked by the user, with flags `--plan-only`, `--yes`, `--no-recon`, `--profile`,
    `--parallel`.
 3. Six agents: scout, worker, builder, builder-plus, architect, watcher.
 4. Routing: four-axis scoring, score bands, hard floors, profiles (`tiers.json`, `ROUTING.md`).
@@ -34,8 +38,7 @@ and want lower spend or slower usage-limit burn without supervising model choice
 7. Watcher review, batching, escalation ladder (at most 2 per task).
 8. Report with routing mix and relative cost index (labeled as an estimate).
 9. Non-interference guarantees N1–N11, with static checks enforced in CI.
-10. CI: repo validator, pytest, official plugin validation, markdownlint, offline link check,
-    codespell.
+10. CI: repo validator, pytest, markdownlint, offline link check, codespell.
 11. Benchmark harness with 2 seed tasks and one fixture.
 12. Contributor docs: CLAUDE.md, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, issue and PR templates.
 
@@ -52,16 +55,19 @@ and want lower spend or slower usage-limit burn without supervising model choice
 
 ## 5. Acceptance criteria
 
-The MVP ships when every item below is true.
+The MVP would have shipped when every item below was true. The checkboxes record the state at the
+snapshot, 2026-11. Items A1 and A12 no longer apply: the plugin manifests were removed and no
+release or tag was ever made.
 
 ### Functional
 
-- [x] A1. Fresh install from the GitHub marketplace works; `/tierly` appears in the `/` menu.
-- [ ] A2. Behavioral evals E1–E10 from BUILD-SPEC section 11.2 pass and are recorded in the
-      release PR.
+- [x] A1. Loading the plugin from a local clone put its command in the `/` menu. Checked in
+      2026-11; the manifests were removed in 2026-12.
+- [ ] A2. Behavioral evals E1–E10 from BUILD-SPEC section 11.2 pass and are recorded. Most did
+      pass; not all were recorded before the snapshot.
 - [x] A3. On the seed benchmark tasks, Tierly's pass rate equals the baseline's.
 - [ ] A4. On the seed benchmark tasks, Tierly's total cost is lower than the baseline's.
-      See [benchmark results](BENCHMARK-RESULTS.md); this criterion is not met yet.
+      See [benchmark results](BENCHMARK-RESULTS.md); this criterion was not met.
 - [x] A5. A one-line request takes the direct-dispatch path with no approval prompt.
 - [x] A6. `--plan-only` writes no files and dispatches nothing.
 
@@ -73,12 +79,17 @@ The MVP ships when every item below is true.
 
 ### Quality and project hygiene
 
-- [x] A9. All CI jobs green on `main`.
+- [x] A9. All CI jobs green on `main` at the snapshot.
 - [ ] A10. Verification items V1–V5 resolved and the spec updated with the answers.
 - [x] A11. README states savings only as modeled ranges until benchmarks show measured numbers.
-- [ ] A12. CHANGELOG has the 0.1.0 entry; tag `v0.1.0` created.
+      The README now states the measured result.
+- [ ] A12. A release entry in `CHANGELOG.md` and a `v0.1.0` tag. Neither was done; the changelog
+      uses dated snapshot entries.
 
-## 6. Success metrics (first 30 days after release)
+## 6. Success metrics (planned, never measured)
+
+These were the targets for the first 30 days after a release that did not happen. The pilot
+answered only the cost question, and negatively on small tasks.
 
 | Metric | Target |
 |---|---|
@@ -93,26 +104,29 @@ The MVP ships when every item below is true.
 |---|---|---|---|
 | M1 | Scaffold | Repo, manifests, CI green on docs and validator | CI passes |
 | M2 | Agents and routing | Six agents, `tiers.json`, `ROUTING.md` | Validator passes; E1 passes |
-| M3 | Orchestrator | SKILL.md and templates | E2, E3, E9 pass |
+| M3 | Orchestrator | `orchestrator.md` and templates | E2, E3, E9 pass |
 | M4 | Watcher and escalation | Watcher rubric, escalation flow | E4, E6 pass |
 | M5 | Hardening | Injection, permissions, MCP checks | E5, E7, E8, E10 pass |
-| M6 | Verification and benchmarks | V1–V5 closed; seed benchmarks run | A3, A4 pass |
-| M7 | Release | Docs final, CHANGELOG, tag | A1–A12 all checked |
+| M6 | Verification and benchmarks | V1–V5 closed; seed benchmarks run | A3 passes; A4 fails |
+| M7 | Release | Docs final, dated changelog entry | Not done; the repo became a snapshot instead |
 
-## 8. Demo script (for README GIF and presentations)
+## 8. Demo script (planned, never recorded)
+
+This is the demo that was planned for the README and presentations.
 
 1. Show a normal prompt in Claude Code: Tierly does nothing (non-interference).
-2. `/tierly --plan-only add pagination to the orders API with tests` → the plan table.
-3. `/tierly add pagination to the orders API with tests` → approve → progress → watcher
-   verdicts → report with routing mix and cost index.
-4. `/tierly fix the typo in README` → direct dispatch, no approval prompt.
+2. Show a plan for `add pagination to the orders API with tests` in plan-only mode: the plan
+   table.
+3. Run the same task through approval: progress, watcher verdicts, then the report with routing
+   mix and cost index.
+4. A one-line typo fix: direct dispatch, no approval prompt.
 
 ## 9. Risks
 
 | Risk | Mitigation |
 |---|---|
 | Cheap tiers miss subtle bugs | Watcher on all non-trivial writes; floors for Risk and Breadth; escalation |
-| Overhead exceeds savings on small tasks | Triage gate; batching watcher calls; brief length limits |
+| Overhead exceeds savings on small tasks | Triage gate; batching watcher calls; brief length limits. The pilot showed this risk dominated |
 | Model or effort guidance changes | Aliases in agents; routing review on each model release |
 | Users expect exact cost numbers | Cost index is labeled as an estimate; benchmarks give measured numbers |
-| Name collision on publish | Renamed to Tierly after the 2026-11-27 check; not published to any directory |
+| Name collision on publish | Renamed to Tierly after the 2026-11-27 check; never published |

@@ -30,6 +30,18 @@ estimates, not subscription charges. A task passes when its benchmark check scri
 The pass rate counts the task checks; it does not measure statistical quality across repeated
 runs.
 
+## Reproducing it today
+
+The baseline rows can be rerun from this snapshot. The Tierly rows cannot: the tierly variant
+launched the former plugin through its own command, and the plugin manifests were removed in
+2026-12. The harness's plugin path points at `examples/orchestration/`, which is plain Markdown,
+so rebuilding a plugin by hand in a separate directory is the only route. See
+[examples/orchestration/README.md](../examples/orchestration/README.md) and
+[benchmarks/README.md](../benchmarks/README.md).
+
+The behavioral eval harness was also part of the former plugin setup and is not available here.
+The collected cases remain under `examples/orchestration/evals/` as a record.
+
 ## Reading the result
 
 On these small and mid-size tasks, current Tierly costs about 1.6 times plain Opus at the same

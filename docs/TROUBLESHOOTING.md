@@ -1,47 +1,54 @@
 # Troubleshooting
 
-## `/tierly` does not appear in the `/` menu
+These notes describe the behaviour of the former Tierly plugin, recorded while it ran. They are
+kept because that behaviour is what the pilot measured, not because anything here can be run from
+this repo. Tierly is not installable; the prototypes live in
+[examples/orchestration/](../examples/orchestration/README.md) and take effect only if you
+reconstruct a plugin by hand from them.
 
-- If `/tierly` is taken by another command, type `/tierly:tierly`.
-- Run `/plugin` and check that `tierly@tierly` is installed and enabled.
-- Run `/reload-plugins` or start a new session.
-- If you installed from a local clone, run `claude plugin validate ./plugins/tierly` and fix any
-  error it reports.
+## The prototypes do not show up as a command
 
-## Claude never uses Tierly unless I type the command
+They cannot. The plugin manifests were removed in 2026-12, so a Claude Code session loads nothing
+from this repo. See [examples/orchestration/README.md](../examples/orchestration/README.md) for
+what a manual reconstruction would involve.
 
-That is intended (guarantee N1). Tierly is invoked only by `/tierly`.
+## Claude never used Tierly unless invoked
 
-## Every subagent seems to run on the same model
+That was intended (guarantee N1). Tierly's skill had `disable-model-invocation: true`, so Claude
+could not load it on its own.
 
-Check whether `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` are set in your
-environment or settings. With the force variable on, Claude Code ignores agent `model` fields,
-so Tierly's routing cannot take effect. Tierly does not change this for you; unset it yourself
-if you want routing.
+## Every subagent seemed to run on the same model
 
-## The report says "reduced verification"
+Check whether `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` were set in the
+environment or settings. With the force variable on, Claude Code ignores agent `model` fields, so
+routing cannot take effect. Tierly never changed these; they have to be unset by hand.
 
-Your account could not run Sonnet for the watcher, so the watcher role fell back to architect in a
-review-only brief. Results are still reviewed, but the report says "reduced verification".
+## The report said "reduced verification"
 
-## Approval asked in plain text instead of a question card
+The account could not run Sonnet for the watcher, so the watcher role fell back to architect in a
+review-only brief. Results were still reviewed, but the report said "reduced verification".
 
-AskUserQuestion was not available in your session. Reply "approve" or describe your edits. If
-you want the approval to stay inside the same turn, run `--plan-only` first, then rerun with
-`--yes` once you are happy with the plan.
+## Approval was asked in plain text instead of a question card
+
+AskUserQuestion was not available in the session. Replying "approve" or describing edits worked.
+Running `--plan-only` first and then `--yes` kept the approval inside one turn.
 
 ## A task stopped with "blocked"
 
 The agent needed something its brief did not give it (a decision, a file, a permission). The
-report lists what. Answer it, then rerun the remaining work.
+report listed what. The fix was to answer it, then rerun the remaining work.
 
 ## A permission prompt appeared during a run
 
-Tierly works under your normal permission rules and never bypasses them. Approve or deny as
-usual. A denied action marks that task as blocked; Tierly does not try another way around it.
+Tierly worked under the session's normal permission rules and never bypassed them. A denied
+action marked that task as blocked; Tierly did not try another way around it.
 
-## Costs look higher than expected
+## Costs looked higher than expected
 
-- Very small tasks should take the direct path. If they did not, report it with the plan output.
-- `--profile quality` reviews every write task and routes higher; use `balanced` or `budget`.
-- The cost index is an estimate. Check your Claude usage view for actual spend.
+This matches the measured pilot: current Tierly cost about 1.6 times plain Opus on two tasks. See
+[docs/BENCHMARK-RESULTS.md](BENCHMARK-RESULTS.md).
+
+- Very small tasks should have taken the direct path. If they did not, that was a bug.
+- `--profile quality` reviewed every write task and routed higher; `balanced` or `budget` cost
+  less.
+- The cost index was an estimate. Actual spend came from the Claude usage view.

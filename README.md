@@ -2,43 +2,34 @@
 
 <p align="center"><img src="docs/assets/tierly-logo.png" alt="Tierly" width="420"></p>
 
-Tierly is a Claude Code plugin that plans larger tasks, routes work to suitable Claude tiers,
-checks non-trivial changes with a watcher, and reports what ran. It runs only when you invoke it.
+**Research snapshot.** Tierly is not installable. It is not a Claude Code plugin or skill, and
+there is no marketplace manifest. The manifests were removed in 2026-12 and the repo now keeps
+the prompt prototypes, the benchmark harness and the recorded results of an experiment.
 
 [![CI](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml/badge.svg)](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml)
 
-## How it works
+## The measured result
 
-Tierly sends a small request directly to an agent. For larger requests, it creates a plan, waits
-for approval unless `--yes` is set, dispatches independent work, reviews non-trivial changes, and
-reports the outcome. You can edit or cancel the plan.
+In a two-task pilot, Tierly cost **$0.60** against **$0.37** for plain Opus, about **1.6 times
+more**, with the same pass rate (2 of 2 tasks). One run per task; this is a pilot, not a
+statistically solid result.
 
-## Install
+The cheap tiers' own work was a small part of the cost. Most of it was orchestration overhead on
+Opus. Savings were expected only where delegated work is large compared with planning, and that
+case was not measured. Method, per-task numbers and limits:
+[docs/BENCHMARK-RESULTS.md](docs/BENCHMARK-RESULTS.md).
 
-In Claude Code, run:
+## What the experiment was
 
-```text
-/plugin marketplace add T-RexBytes/tierly
-/plugin install tierly@tierly
-```
+The idea: run one plan-first orchestrator that splits a task into micro-tasks, scores how much
+attention each one needs, and routes each to the cheapest Claude tier that can do it well. A
+read-only watcher then checks every non-trivial change, and failed work is redone one tier up.
 
-Then invoke `/tierly`. If that command name is taken, use `/tierly:tierly`.
+The prototypes assumed Claude Code subagents with per-agent `model` and `effort`, dispatched by
+a skill that ran only when invoked. Agents were plain Markdown with frontmatter; the routing
+table lived in one JSON file that the validator checked against the agent files.
 
-## Usage
-
-```text
-/tierly [flags] <task>
-```
-
-| Flag | Effect | Default |
-|---|---|---|
-| `--plan-only` | Show the plan and stop without dispatching | off |
-| `--yes` | Skip plan approval; the plan is still shown | off |
-| `--no-recon` | Plan from your text without reading project files first | off |
-| `--profile` | Select `budget`, `balanced`, or `quality` routing | `balanced` |
-| `--parallel N` | Set concurrent subagents, from 1 to 8 | 4 |
-
-## Routing
+### Tiers used in the prototypes
 
 | Tier | Model / effort | Typical work |
 |---|---|---|
@@ -48,32 +39,40 @@ Then invoke `/tierly`. If that command name is taken, use `/tierly:tierly`.
 | builder-plus | Sonnet / high | Harder implementation and debugging |
 | architect | Opus / high | Design and judgment-heavy work |
 | watcher | Sonnet / high | Independent read-only review |
-| orchestrator | Opus / medium | Planning and integration |
 
-## Cost, measured so far
+## Repository layout
 
-In a two-task pilot, current Tierly cost 0.60 USD versus 0.37 USD for plain Opus, with both
-passing both tasks. That is about 1.6 times the baseline; the pilot had one run per task and is
-not statistically solid. See [the benchmark results](docs/BENCHMARK-RESULTS.md) for method and
-limits.
+| Path | What |
+|---|---|
+| `docs/BENCHMARK-RESULTS.md` | The pilot: numbers, method, how to read them |
+| `docs/BUILD-SPEC.md` | Historical design of the former plugin |
+| `docs/SAVINGS-MODEL.md` | Where savings were expected, and why they did not show up here |
+| `examples/orchestration/` | Prompt prototypes: orchestrator, six agents, reference files, evals |
+| `benchmarks/` | Harness, tasks, fixtures and check scripts |
+| `scripts/validate_repo.py` | Static checks over the prototypes and the routing table |
+| `tests/` | pytest suite for the validator and the benchmark harness |
 
-## Requirements and compatibility
+`scripts/` and the tests still run on the snapshot, and the benchmark harness still runs its
+baseline variant. The Tierly benchmark variant does not: it was built around the former plugin and
+now needs a Claude plugin reconstructed by hand from `examples/orchestration/` in a separate
+directory. Plugin manifests must not come back here. See
+[benchmarks/README.md](benchmarks/README.md).
 
-- Claude Code only. Tierly dispatches Claude Code subagents (`tierly:*`) with set models and
-  effort levels. It does not run on claude.ai, the Skills API, or other agent harnesses.
-- A Claude plan or API access with Haiku, Sonnet, and Opus.
-- If a tier's model is unavailable, Tierly re-dispatches to the next tier up. If Sonnet is
-  unavailable for the watcher, the watcher role falls back to architect in a review-only brief,
-  and the report says "reduced verification".
+## Running the checks locally
 
-## Non-interference
+```bash
+python -m pip install -r requirements-dev.txt
+python scripts/validate_repo.py
+python -m pytest -q
+```
 
-Tierly runs only when invoked. It adds no hooks, settings changes, or MCP servers, and does not
-probe your machine. See [the guarantees](docs/NON-INTERFERENCE.md).
+## History
 
-## Development
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and contribution guidance.
+Tierly was built in 2026-11 as a Claude Code plugin and reached a working pilot but never a
+release. It was frozen as this snapshot in 2026-12: the plugin manifests were deleted, and
+`plugins/tierly/` became `examples/orchestration/`. The build spec, the guarantees and the MVP
+scope are kept as design records. See [CHANGELOG.md](CHANGELOG.md) and
+[docs/MVP.md](docs/MVP.md).
 
 ## License
 

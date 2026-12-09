@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 """Static checks for the Tierly repository.
 
-Enforces the manifest, frontmatter, routing and non-interference rules in
-docs/BUILD-SPEC.md section 10.2. Standard library plus PyYAML; no network access.
+Tierly ships as a worked example, not as an installable Claude Code plugin. The example
+lives under examples/orchestration with plain Markdown files (no YAML frontmatter, no
+plugin manifests), so this script checks:
+
+* no installable artifacts were reintroduced (marketplace, plugin.json, SKILL.md);
+* the orchestrator and the six agent files exist and agree with reference/tiers.json
+  (models, effort, routing card, referenced files, output contracts);
+* the non-interference hard rules are still present;
+* the tiers data is internally consistent (bands, order, profiles, parallelism).
+
+Standard library only; no network access.
 
 Usage:
     python scripts/validate_repo.py [--root PATH]
@@ -19,42 +28,31 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
+ORCHESTRATION = Path("examples") / "orchestration"
+SKILL_DIR = ORCHESTRATION / "skills" / "tierly"
+ORCHESTRATOR = SKILL_DIR / "orchestrator.md"
+REFERENCE_DIR = SKILL_DIR / "reference"
+TIERS_JSON = REFERENCE_DIR / "tiers.json"
+AGENTS_DIR = ORCHESTRATION / "agents"
 
-PLUGIN_NAME = "tierly"
 INTERNAL_MARKER = "Internal to the tierly plugin"
-
-# Documented Claude Code skill frontmatter keys (code.claude.com/docs/en/skills).
-SKILL_KEYS = {
-    "name", "description", "when_to_use", "argument-hint", "arguments",
-    "disable-model-invocation", "user-invocable", "allowed-tools", "disallowed-tools",
-    "model", "effort", "context", "agent", "background", "hooks", "paths", "shell",
-    "metadata", "license", "compatibility",
-}
-# Frontmatter keys supported for plugin agents (code.claude.com/docs/en/plugins/components).
-AGENT_KEYS = {
-    "name", "description", "model", "effort", "maxTurns", "tools", "disallowedTools",
-    "skills", "memory", "background", "omitClaudeMd", "isolation", "color", "experimental",
-}
-# Keys Tierly agents must never use (ignored for plugin agents, or break non-interference).
-AGENT_BANNED_KEYS = {"tools", "permissionMode", "hooks", "mcpServers", "initialPrompt"}
 
 EFFORT_LEVELS = {"low", "medium", "high", "xhigh", "max"}
 ALLOWED_MODELS = {"haiku", "sonnet", "opus"}
-COLORS = {"red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"}
 READ_ONLY_DENY = {"Write", "Edit", "NotebookEdit", "Agent"}
 EXPECTED_AGENTS = {"scout", "worker", "builder", "builder-plus", "architect", "watcher"}
 
-# Paths that would give the plugin session-wide side effects (BUILD-SPEC N2, N3).
-FORBIDDEN_PLUGIN_PATHS = [
-    "hooks", "settings.json", "monitors", ".mcp.json", ".lsp.json", "bin", "CLAUDE.md",
-]
+# Header bullets that would make an example file installable or give it session-wide
+# side effects (BUILD-SPEC N2, N3, N10). Keys are normalized: lowercase, no separators.
+BANNED_HEADER_KEYS = {"tools", "permissionmode", "hooks", "mcpservers", "initialprompt"}
 
-SKILL_RULE_MARKERS = ["**No probing.**", "**Leave the user's setup alone.**"]
-SKILL_MAX_LINES = 500
+ORCHESTRATOR_MAX_LINES = 500
 DESCRIPTION_MAX_CHARS = 1536
-SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
-SKILL_REF = re.compile(r"\$\{CLAUDE_SKILL_DIR\}/([\w./-]+\.(?:md|json))")
+ORCHESTRATOR_RULE_MARKERS = ["**No probing.**", "**Leave the user's setup alone.**"]
+
+HEADER_LINE = re.compile(r"^#\s+(?P<name>\S+)\s*$")
+HEADER_BULLET = re.compile(r"^-\s+(?P<key>[A-Za-z][A-Za-z ._-]*?):\s*(?P<value>.*?)\s*$")
+REFERENCE_REF = re.compile(r"reference/([\w.-]+\.(?:md|json))")
 ROUTING_CARD_ROW = re.compile(
     r"^\| (?P<id>[^|]+) \| (?P<agent>[^|]+) \| (?P<model>[^|]+) \| "
     r"(?P<effort>[^|]+) \| (?P<band>[^|]+) \| (?P<writes>[^|]+) \|$"
@@ -65,156 +63,151 @@ class Report:
     def __init__(self) -> None:
         self.errors: list[str] = []
 
-    def error(self, where: str, message: str) -> None:
+    def error(self, where: str | Path, message: str) -> None:
         self.errors.append(f"{where}: {message}")
 
 
-def load_json(path: Path, rep: Report) -> dict[str, Any] | None:
+def normalize_key(key: str) -> str:
+    return re.sub(r"[\s._-]+", "", key).lower()
+
+
+def load_json(path: Path, where: str, rep: Report) -> dict[str, Any] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        rep.error(str(path), "file not found")
+        rep.error(where, "file not found")
         return None
     except json.JSONDecodeError as exc:
-        rep.error(str(path), f"invalid JSON: {exc}")
+        rep.error(where, f"invalid JSON: {exc}")
         return None
     if not isinstance(data, dict):
-        rep.error(str(path), "top level must be an object")
+        rep.error(where, "top level must be an object")
         return None
     return data
 
 
-def split_frontmatter(path: Path, rep: Report) -> tuple[dict[str, Any], str] | None:
-    text = path.read_text(encoding="utf-8")
-    if not text.startswith("---\n"):
-        rep.error(str(path), "missing YAML frontmatter (file must start with ---)")
-        return None
-    end = text.find("\n---\n", 4)
-    if end == -1:
-        rep.error(str(path), "unterminated YAML frontmatter")
-        return None
+def parse_header(path: Path, rep: Report) -> tuple[dict[str, str], str] | None:
+    """Parse the plain `# name` header and the bullet list directly below it."""
+    where = path
     try:
-        meta = yaml.safe_load(text[4:end]) or {}
-    except yaml.YAMLError as exc:
-        rep.error(str(path), f"invalid YAML frontmatter: {exc}")
-        return None
-    if not isinstance(meta, dict):
-        rep.error(str(path), "frontmatter must be a mapping")
-        return None
-    return meta, text[end + 5:]
-
-
-def tool_list(value: Any) -> set[str]:
-    if value is None:
-        return set()
-    if isinstance(value, str):
-        return {part.strip() for part in value.split(",") if part.strip()}
-    if isinstance(value, list):
-        return {str(part).strip() for part in value}
-    return set()
-
-
-def check_manifests(root: Path, rep: Report) -> tuple[Path | None, dict[str, Any] | None]:
-    market = load_json(root / ".claude-plugin" / "marketplace.json", rep)
-    if market is None:
-        return None, None
-    where = ".claude-plugin/marketplace.json"
-    for key in ("name", "owner", "plugins"):
-        if key not in market:
-            rep.error(where, f"missing required field '{key}'")
-    plugins = market.get("plugins") or []
-    entry = next((p for p in plugins if isinstance(p, dict) and p.get("name") == PLUGIN_NAME), None)
-    if entry is None:
-        rep.error(where, f"no plugin entry named '{PLUGIN_NAME}'")
-        return None, None
-    source = entry.get("source")
-    if not isinstance(source, str) or not source.startswith("./"):
-        rep.error(where, "plugin source must be a relative path starting with ./")
-        return None, None
-    if ".." in Path(source).parts:
-        rep.error(where, "plugin source must not contain '..'")
-        return None, None
-    plugin_dir = (root / source).resolve()
-    if not plugin_dir.is_dir():
-        rep.error(where, f"plugin source does not exist: {source}")
-        return None, None
-
-    manifest = load_json(plugin_dir / ".claude-plugin" / "plugin.json", rep)
-    if manifest is None:
-        return plugin_dir, None
-    mwhere = "plugin.json"
-    if manifest.get("name") != entry.get("name"):
-        rep.error(mwhere, "name must equal the marketplace entry name")
-    version = manifest.get("version")
-    if not isinstance(version, str) or not SEMVER.match(version):
-        rep.error(mwhere, "version must be semver (X.Y.Z)")
-    if "hooks" in manifest:
-        rep.error(mwhere, "plugin must not declare hooks (non-interference N2)")
-    for key in ("settings", "mcpServers", "lspServers", "monitors"):
-        if key in manifest:
-            rep.error(mwhere, f"plugin must not declare '{key}' (non-interference N3)")
-    if isinstance(version, str):
-        changelog = root / "CHANGELOG.md"
-        if not changelog.exists() or f"## [{version}]" not in changelog.read_text(encoding="utf-8"):
-            rep.error("CHANGELOG.md", f"missing section '## [{version}]'")
-    return plugin_dir, manifest
-
-
-def check_forbidden_paths(plugin_dir: Path, rep: Report) -> None:
-    for rel in FORBIDDEN_PLUGIN_PATHS:
-        if (plugin_dir / rel).exists():
-            rep.error(f"plugins/{PLUGIN_NAME}/{rel}", "forbidden in the plugin (non-interference)")
-
-
-def check_skill(plugin_dir: Path, rep: Report) -> None:
-    skill = plugin_dir / "skills" / "tierly" / "SKILL.md"
-    where = f"plugins/{PLUGIN_NAME}/skills/tierly/SKILL.md"
-    if not skill.exists():
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         rep.error(where, "file not found")
+        return None
+    lines = text.splitlines()
+    if not lines:
+        rep.error(where, "file is empty")
+        return None
+    header = HEADER_LINE.match(lines[0])
+    if header is None:
+        rep.error(where, "must start with a plain '# <name>' header (no YAML frontmatter)")
+        return None
+    meta: dict[str, str] = {}
+    body_start = len(lines)
+    for index, line in enumerate(lines[1:], start=1):
+        if not line.strip():
+            if meta:
+                body_start = index + 1
+                break
+            continue
+        bullet = HEADER_BULLET.match(line)
+        if bullet is None:
+            body_start = index
+            break
+        key = normalize_key(bullet.group("key"))
+        if key in meta:
+            rep.error(where, f"duplicate header bullet '{bullet.group('key').strip()}'")
+        meta[key] = bullet.group("value")
+    meta["name"] = meta.get("name") or header.group("name")
+    return meta, "\n".join(lines[body_start:])
+
+
+def tool_list(value: str | None) -> set[str]:
+    if not value:
+        return set()
+    return {part.strip() for part in value.split(",") if part.strip()}
+
+
+def check_no_installable_artifacts(root: Path, rep: Report) -> None:
+    marketplace = root / ".claude-plugin" / "marketplace.json"
+    if marketplace.exists():
+        rep.error(".claude-plugin/marketplace.json",
+                  "installable marketplace manifest must not be present (Tierly is an example, not a plugin)")
+    orchestration_market = root / ORCHESTRATION / ".claude-plugin"
+    if orchestration_market.exists():
+        rep.error(f"{ORCHESTRATION.as_posix()}/.claude-plugin",
+                  "installable plugin directory must not be present")
+    examples = root / "examples"
+    if examples.is_dir():
+        for path in sorted(examples.rglob("plugin.json")):
+            rep.error(path.relative_to(root).as_posix(),
+                      "installable plugin manifest must not be present")
+        for path in sorted(examples.rglob("SKILL.md")):
+            rep.error(path.relative_to(root).as_posix(),
+                      "installable SKILL.md must not be present; the example uses orchestrator.md")
+
+
+def check_required_files(root: Path, rep: Report) -> None:
+    required = [ORCHESTRATOR, TIERS_JSON] + [AGENTS_DIR / f"{name}.md" for name in sorted(EXPECTED_AGENTS)]
+    for rel in required:
+        if not (root / rel).is_file():
+            rep.error(rel.as_posix(), "file not found")
+
+
+def check_orchestrator(root: Path, tiers: dict[str, Any] | None, rep: Report) -> None:
+    path = root / ORCHESTRATOR
+    where = ORCHESTRATOR.as_posix()
+    if not path.is_file():
         return
-    parsed = split_frontmatter(skill, rep)
+    parsed = parse_header(path, rep)
     if parsed is None:
         return
     meta, body = parsed
-    unknown = set(meta) - SKILL_KEYS
-    if unknown:
-        rep.error(where, f"undocumented frontmatter keys: {sorted(unknown)}")
-    if meta.get("disable-model-invocation") is not True:
-        rep.error(where, "disable-model-invocation must be true (non-interference N1)")
-    if "hooks" in meta:
-        rep.error(where, "skill hooks persist for the session; not allowed (N2)")
-    if "disallowed-tools" in meta:
-        rep.error(where, "disallowed-tools would hide the user's tools (N5)")
+    expected_header = "tierly"
+    if meta.get("name") != expected_header:
+        rep.error(where, f"name '{meta.get('name')}' must be '{expected_header}'")
+    description = meta.get("description", "")
+    if not description.strip():
+        rep.error(where, "description header bullet is required")
+    elif len(description) > DESCRIPTION_MAX_CHARS:
+        rep.error(where, f"description exceeds {DESCRIPTION_MAX_CHARS} chars")
     if meta.get("model") not in ALLOWED_MODELS:
         rep.error(where, f"model must be one of {sorted(ALLOWED_MODELS)}")
     if meta.get("effort") not in EFFORT_LEVELS:
         rep.error(where, f"effort must be one of {sorted(EFFORT_LEVELS)}")
-    description = str(meta.get("description", "")) + str(meta.get("when_to_use", ""))
-    if not description.strip():
-        rep.error(where, "description is required")
-    if len(description) > DESCRIPTION_MAX_CHARS:
-        rep.error(where, f"description + when_to_use exceeds {DESCRIPTION_MAX_CHARS} chars")
-    lines = skill.read_text(encoding="utf-8").count("\n") + 1
-    if lines > SKILL_MAX_LINES:
-        rep.error(where, f"{lines} lines; keep SKILL.md under {SKILL_MAX_LINES}")
-    for marker in SKILL_RULE_MARKERS:
+    if meta.get("disablemodelinvocation") != "true":
+        rep.error(where, "disable model invocation bullet must be true (non-interference N1)")
+    if tiers is not None:
+        expected = tiers.get("orchestrator")
+        if isinstance(expected, dict):
+            for key in ("model", "effort"):
+                if meta.get(key) != str(expected.get(key)):
+                    rep.error(where, f"header {key} '{meta.get(key)}' does not match tiers.json")
+    lines = path.read_text(encoding="utf-8").count("\n") + 1
+    if lines > ORCHESTRATOR_MAX_LINES:
+        rep.error(where, f"{lines} lines; keep orchestrator.md under {ORCHESTRATOR_MAX_LINES}")
+    for marker in ORCHESTRATOR_RULE_MARKERS:
         if marker not in body:
             rep.error(where, f"hard rule marker missing: {marker}")
-    for ref in sorted(set(SKILL_REF.findall(body))):
-        if not (skill.parent / ref).is_file():
-            rep.error(where, f"referenced file does not exist: {ref}")
+    seen = set(REFERENCE_REF.findall(body))
+    for ref in sorted(seen):
+        if not (root / REFERENCE_DIR / ref).is_file():
+            rep.error(where, f"referenced file does not exist: reference/{ref}")
+    check_routing_card(root, tiers, rep)
 
 
-def check_routing_card(plugin_dir: Path, tiers: dict[str, Any] | None, rep: Report) -> None:
-    where = f"plugins/{PLUGIN_NAME}/skills/tierly/SKILL.md"
-    skill = plugin_dir / "skills" / "tierly" / "SKILL.md"
-    if tiers is None or not skill.exists():
+def check_routing_card(root: Path, tiers: dict[str, Any] | None, rep: Report) -> None:
+    where = ORCHESTRATOR.as_posix()
+    path = root / ORCHESTRATOR
+    if not path.is_file():
         return
-    text = skill.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
     start = text.find("## Routing card\n")
-    end = text.find("\n## 3. Triage gate\n", start + 1)
+    end = text.find("\n## 3. Triage gate\n", start + 1) if start != -1 else -1
     if start == -1 or end == -1:
         rep.error(where, "routing card is missing or not placed before the triage gate")
+        return
+    if tiers is None:
         return
     rows: dict[str, dict[str, str]] = {}
     for line in text[start:end].splitlines():
@@ -254,58 +247,77 @@ def check_routing_card_tier(tier: dict[str, Any], rows: dict[str, dict[str, str]
             rep.error(where, f"routing card row '{tid}' {key} does not match tiers.json")
 
 
-def check_agents(plugin_dir: Path, rep: Report) -> dict[str, dict[str, Any]]:
-    agents_dir = plugin_dir / "agents"
-    found: dict[str, dict[str, Any]] = {}
+def check_agents(root: Path, tiers: dict[str, Any] | None, rep: Report) -> dict[str, dict[str, str]]:
+    agents_dir = root / AGENTS_DIR
+    found: dict[str, dict[str, str]] = {}
+    where = AGENTS_DIR.as_posix()
     if not agents_dir.is_dir():
-        rep.error(f"plugins/{PLUGIN_NAME}/agents", "directory not found")
+        rep.error(where, "directory not found")
         return found
-    for path in sorted(agents_dir.rglob("*.md")):
-        where = f"plugins/{PLUGIN_NAME}/agents/{path.relative_to(agents_dir)}"
-        parsed = split_frontmatter(path, rep)
+    roles = agent_roles(tiers)
+    for path in sorted(agents_dir.glob("*.md")):
+        rel = (AGENTS_DIR / path.name).as_posix()
+        parsed = parse_header(path, rep)
         if parsed is None:
             continue
         meta, body = parsed
-        name = meta.get("name")
+        name = meta.get("name", "")
         if name != path.stem:
-            rep.error(where, f"name '{name}' must match the file name '{path.stem}'")
-        unknown = set(meta) - AGENT_KEYS - AGENT_BANNED_KEYS
-        if unknown:
-            rep.error(where, f"undocumented frontmatter keys: {sorted(unknown)}")
-        banned = set(meta) & AGENT_BANNED_KEYS
-        if banned:
-            rep.error(where, f"banned keys: {sorted(banned)}")
-        if not str(meta.get("description", "")).startswith(INTERNAL_MARKER):
-            rep.error(where, f"description must start with '{INTERNAL_MARKER}' (N4)")
+            rep.error(rel, f"name '{name}' must match the file name '{path.stem}'")
+        unknown_banned = {key for key in meta if key in BANNED_HEADER_KEYS}
+        if unknown_banned:
+            rep.error(rel, f"banned header bullets: {sorted(unknown_banned)}")
+        if INTERNAL_MARKER not in meta.get("description", ""):
+            rep.error(rel, f"description must contain '{INTERNAL_MARKER}' (N4)")
         if meta.get("model") not in ALLOWED_MODELS:
-            rep.error(where, f"model must be one of {sorted(ALLOWED_MODELS)}")
+            rep.error(rel, f"model must be one of {sorted(ALLOWED_MODELS)}")
         if meta.get("effort") not in EFFORT_LEVELS:
-            rep.error(where, f"effort must be one of {sorted(EFFORT_LEVELS)}")
-        max_turns = meta.get("maxTurns")
-        if not isinstance(max_turns, int) or isinstance(max_turns, bool) or max_turns < 1:
-            rep.error(where, "maxTurns must be a positive integer")
-        if "color" in meta and meta["color"] not in COLORS:
-            rep.error(where, f"color must be one of {sorted(COLORS)}")
-        denied = tool_list(meta.get("disallowedTools"))
+            rep.error(rel, f"effort must be one of {sorted(EFFORT_LEVELS)}")
+        role = roles.get(name)
+        if role is not None:
+            for key in ("model", "effort"):
+                if meta.get(key) != str(role.get(key)):
+                    rep.error(rel, f"header {key} '{meta.get(key)}' does not match tiers.json")
+        max_turns = meta.get("maxturns", "")
+        if not max_turns.isdigit() or int(max_turns) < 1:
+            rep.error(rel, "max turns bullet must be a positive integer")
+        denied = tool_list(meta.get("disallowedtools"))
         if "Agent" not in denied:
-            rep.error(where, "disallowedTools must include Agent (N10)")
+            rep.error(rel, "disallowed tools must include Agent (N10)")
         if name in {"scout", "watcher"} and not READ_ONLY_DENY <= denied:
-            rep.error(where, f"read-only agent must deny {sorted(READ_ONLY_DENY)}")
+            rep.error(rel, f"read-only agent must deny {sorted(READ_ONLY_DENY)}")
         marker = "TIERLY-VERDICT" if name == "watcher" else "TIERLY-REPORT"
         if marker not in body:
-            rep.error(where, f"body must define the {marker} output contract")
-        if isinstance(name, str):
-            found[name] = meta
+            rep.error(rel, f"body must define the {marker} output contract")
+        found[name] = meta
     missing = EXPECTED_AGENTS - set(found)
     if missing:
-        rep.error(f"plugins/{PLUGIN_NAME}/agents", f"missing agents: {sorted(missing)}")
+        rep.error(where, f"missing agents: {sorted(missing)}")
     return found
 
 
-def check_tiers(plugin_dir: Path, agents: dict[str, dict[str, Any]], rep: Report) -> None:
-    path = plugin_dir / "skills" / "tierly" / "reference" / "tiers.json"
-    where = "tiers.json"
-    data = load_json(path, rep)
+def agent_roles(tiers: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Map bare agent name -> tiers.json role entry (tiers plus watcher)."""
+    if tiers is None:
+        return {}
+    roles: dict[str, dict[str, Any]] = {}
+    entries = list(tiers.get("tiers", []))
+    watcher = tiers.get("watcher")
+    if isinstance(watcher, dict):
+        entries.append(watcher)
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        ref = str(entry.get("agent", ""))
+        name = ref.split(":", 1)[1] if ref.startswith("tierly:") else ref
+        if name:
+            roles[name] = entry
+    return roles
+
+
+def check_tiers(data: dict[str, Any] | None, agents: dict[str, dict[str, str]],
+                rep: Report) -> None:
+    where = TIERS_JSON.as_posix()
     if data is None:
         return
     tiers = data.get("tiers")
@@ -344,22 +356,23 @@ def check_tiers(plugin_dir: Path, agents: dict[str, dict[str, Any]], rep: Report
     else:
         check_role_matches_agent(watcher, agents, where, rep)
     profiles = data.get("profiles", {})
-    if set(profiles) != {"budget", "balanced", "quality"}:
-        rep.error(where, "profiles must be exactly budget, balanced, quality")
-    if not isinstance(data.get("max_escalations_per_task"), int):
-        rep.error(where, "max_escalations_per_task must be an integer")
+    if profiles != {"budget": -2, "balanced": 0, "quality": 2}:
+        rep.error(where, "profiles must be exactly budget -2, balanced 0, quality +2")
+    escalations = data.get("max_escalations_per_task")
+    if isinstance(escalations, bool) or not isinstance(escalations, int) or not 0 <= escalations <= 3:
+        rep.error(where, "max_escalations_per_task must be an integer from 0 to 3")
     default_parallel = data.get("default_parallel")
     max_parallel = data.get("max_parallel")
-    if not (isinstance(default_parallel, int) and isinstance(max_parallel, int)
-            and 1 <= default_parallel <= max_parallel <= 20):
-        rep.error(where, "need 1 <= default_parallel <= max_parallel <= 20")
-    check_routing_card(plugin_dir, data, rep)
+    if (isinstance(default_parallel, bool) or isinstance(max_parallel, bool)
+            or not isinstance(default_parallel, int) or not isinstance(max_parallel, int)
+            or not 1 <= default_parallel <= max_parallel <= 8):
+        rep.error(where, "need 1 <= default_parallel <= max_parallel <= 8")
 
 
-def check_role_matches_agent(role: dict[str, Any], agents: dict[str, dict[str, Any]],
+def check_role_matches_agent(role: dict[str, Any], agents: dict[str, dict[str, str]],
                              where: str, rep: Report) -> None:
     ref = str(role.get("agent", ""))
-    prefix = f"{PLUGIN_NAME}:"
+    prefix = "tierly:"
     if not ref.startswith(prefix):
         rep.error(where, f"agent '{ref}' must be namespaced '{prefix}<name>'")
         return
@@ -370,17 +383,18 @@ def check_role_matches_agent(role: dict[str, Any], agents: dict[str, dict[str, A
         return
     for key in ("model", "effort"):
         if role.get(key) != meta.get(key):
-            rep.error(where, f"'{ref}' {key} '{role.get(key)}' != agent frontmatter '{meta.get(key)}'")
+            rep.error(where, f"'{ref}' {key} '{role.get(key)}' != agent header '{meta.get(key)}'")
 
 
 def validate(root: Path) -> list[str]:
     rep = Report()
-    plugin_dir, _ = check_manifests(root, rep)
-    if plugin_dir is not None:
-        check_forbidden_paths(plugin_dir, rep)
-        check_skill(plugin_dir, rep)
-        agents = check_agents(plugin_dir, rep)
-        check_tiers(plugin_dir, agents, rep)
+    check_no_installable_artifacts(root, rep)
+    check_required_files(root, rep)
+    tiers = (load_json(root / TIERS_JSON, TIERS_JSON.as_posix(), rep)
+             if (root / TIERS_JSON).is_file() else None)
+    check_orchestrator(root, tiers, rep)
+    agents = check_agents(root, tiers, rep)
+    check_tiers(tiers, agents, rep)
     if not (root / "CLAUDE.md").exists():
         rep.error("CLAUDE.md", "repository root CLAUDE.md is required")
     return rep.errors

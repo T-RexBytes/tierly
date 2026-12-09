@@ -1,5 +1,5 @@
 name: Bug report
-description: Something Tierly did wrong, or Tierly affected work outside /tierly
+description: Something in the Tierly prototypes, benchmark harness or recorded results is wrong
 labels: [bug]
 body:
   - type: textarea
@@ -13,27 +13,18 @@ body:
     id: plan
     attributes:
       label: Plan and report output
-      description: Paste the Tierly plan and report if there was one. Remove anything private.
+      description: Paste the plan and report if there was one. Remove anything private.
       render: text
-  - type: dropdown
-    id: interference
-    attributes:
-      label: Did Tierly affect anything outside a /tierly invocation?
-      options:
-        - "No"
-        - "Yes (release-blocking)"
-    validations:
-      required: true
   - type: input
-    id: version
+    id: commit
     attributes:
-      label: Tierly version
-      placeholder: "0.1.0"
+      label: Commit or branch
+      description: The commit SHA or branch you were on.
+      placeholder: "main or a commit SHA"
     validations:
       required: true
   - type: input
     id: cc-version
     attributes:
       label: Claude Code version
-    validations:
-      required: true
+      description: The version shown by `claude --version`, if the problem involves a Claude Code run.

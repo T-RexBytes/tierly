@@ -2,5 +2,5 @@
 * @T-RexBytes
 
 # Routing and prompts need maintainer review
-/plugins/ @T-RexBytes
+/examples/ @T-RexBytes
 /docs/BUILD-SPEC.md @T-RexBytes
