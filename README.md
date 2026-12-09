@@ -5,6 +5,8 @@
 **Research snapshot.** Tierly is not installable. It is not a Claude Code plugin or skill, and
 there is no marketplace manifest. The manifests were removed in 2026-12 and the repo now keeps
 the prompt prototypes, the benchmark harness and the recorded results of an experiment.
+Tierly is a Claude Code plugin that plans larger tasks, routes work to suitable Claude tiers,
+checks non-trivial changes with a watcher, and reports what ran. It runs only when you invoke it.
 
 [![CI](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml/badge.svg)](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml)
 
