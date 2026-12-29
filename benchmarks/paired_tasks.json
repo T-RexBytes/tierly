@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "frozen": true,
+  "pairs_per_task": 3,
+  "note": "Frozen before cost collection. Do not edit task prompts, fixtures, checks, or this set between paired runs.",
+  "tasks": [
+    {
+      "id": "T04",
+      "role": "tiny",
+      "expected": "Check passes. Tierly should skip delegation or keep this tiny task on the active model."
+    },
+    {
+      "id": "T03",
+      "role": "bounded delegation",
+      "expected": "Check passes. A bounded read-heavy documentation task can be delegated once."
+    },
+    {
+      "id": "T09",
+      "role": "large code change with a hidden check",
+      "expected": "Check passes. Large enough to test whether delegation can pay for itself."
+    }
+  ]
+}

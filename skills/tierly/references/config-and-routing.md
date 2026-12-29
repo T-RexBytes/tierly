@@ -1,0 +1,149 @@
+# Tierly config and routing
+
+Tierly keeps one optional, user-owned config file at `~/.tierly/config.json`.
+`~` means the user's home directory on every supported operating system, so
+the file is `.tierly/config.json` relative to home. Keep it free of secrets.
+
+## First-run example
+
+```json
+{
+  "schema_version": 1,
+  "orchestrator": "active",
+  "worker": { "mode": "auto", "model": null }
+}
+```
+
+## Schema rules
+
+- Top-level keys are exactly `schema_version` (`1`), `orchestrator`, and
+  `worker`. Worker keys are exactly `mode` (`"auto"` or `"pinned"`) and `model`
+  (null or a non-empty model ID string).
+- `orchestrator` defaults to `"active"`. An explicit model ID is a pin, not
+  permission to switch the chat. If it differs from the active model, ask the
+  user to select it and rerun; never switch the active chat.
+- `worker.mode: "pinned"` uses `worker.model` and never replaces it. A one-run
+  worker model supplied by the user can fill a missing pin for that run without
+  overwriting the file. A one-run model that matches the existing pin is allowed
+  on the manual path. A one-run model that conflicts with an existing pin falls
+  back with `worker_pin_conflict`. Without one, a missing pin falls back with
+  `missing_worker_model`.
+- A one-run worker model selects the manual route for that invocation only and
+  never writes the config file.
+- Malformed JSON, invalid UTF-8, wrong schema, or a wrong schema version is
+  reported as invalid and never rewritten. Pins are never overwritten. Invalid
+  config makes automatic routing fall back with `invalid_config` and never
+  writes; a one-run manual route may still proceed for that run, keeps
+  `config_status: "invalid"`, and never writes the file.
+- In `auto` mode, Tierly uses the host catalog to pick a distinct model on the
+  active provider with the lowest known expected cost for the expected
+  workload. Cross-provider models are ignored unless the user explicitly
+  selects one. The selected ID is saved in `worker.model` while `mode` stays
+  `"auto"`, so a stale selection is revalidated and replaced when it is
+  unavailable or no longer cheapest. If the saved selection is still the
+  cheapest and usable, the file is left byte-for-byte unchanged. A first-run
+  save creates the config from the default schema with the selected model.
+
+## Catalog entry shape
+
+The host catalog is a list of objects shaped like:
+
+```json
+{
+  "id": "provider/model-small",
+  "provider": "provider",
+  "input_usd_per_million": 0.25,
+  "output_usd_per_million": 1.0,
+  "efforts": ["low", "medium"],
+  "available": true,
+  "permitted": true
+}
+```
+
+A catalog entry is usable only when it explicitly reports `available: true` and
+`permitted: true`. Omitted, false, or non-boolean flags are not usable and are
+never treated as true. The one exception is an explicit host guarantee: pass
+`catalog_filtered=True` only when the host already filtered the catalog it
+supplied to available and permitted models, in which case those flags are not
+required. Explicit denials and non-boolean flags still block the entry. Both
+input and output prices must be finite positive numbers. Missing, null, zero,
+negative, or non-numeric rates are unknown, not free.
+
+## Effort and routing limits
+
+- Supported efforts are `low` and `medium` only. Never silently upgrade to a
+  higher effort or to a model that only supports another effort. An unsupported
+  effort falls back with `unsupported_effort`.
+- If the catalog, discovery, pricing, or config write is unavailable, report the
+  limit and use the manual path or stay on the active model. Never guess that a
+  model is cheaper.
+- Keep tiny, sensitive, ambiguous, or judgment-heavy tasks on the orchestrator.
+  Batch related work and skip delegation when overhead is likely to erase
+  savings.
+- Use no automatic retries.
+
+## Fallback reasons
+
+`invalid_config`, `orchestrator_pin_mismatch`, `worker_pin_conflict`,
+`missing_worker_model`, `same_model_worker`, `worker_unavailable`,
+`unsupported_effort`, `model_discovery_unavailable`, `workload_unknown`,
+`active_model_unavailable`, `pricing_unavailable`, `no_cheaper_worker`,
+`config_write_blocked`.
+
+## Calling the routing helper
+
+```python
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path("skills/tierly/scripts").resolve()))
+import route
+
+decision = route.resolve_route(
+    active_model="provider/orchestrator-model",
+    config_file=Path.home() / ".tierly" / "config.json",
+    worker_model="provider/worker-model",  # optional one-run manual model
+    effort="low",
+    catalog=[
+        {
+            "id": "provider/worker-model",
+            "provider": "provider",
+            "input_usd_per_million": 0.25,
+            "output_usd_per_million": 1.0,
+            "efforts": ["low", "medium"],
+            "available": True,
+            "permitted": True,
+        }
+    ],
+    catalog_filtered=False,
+    expected_input_tokens=12000,
+    expected_output_tokens=2000,
+)
+
+# Record the outcome only after the host's native single-call worker facility
+# returns. Use `status="not_delegated"` when no worker was called.
+report = route.format_report(decision, status="ok", usage=host_usage)
+```
+
+`resolve_route` is selection only: it reads config, decides a route, and may
+save a successful auto selection. It never dispatches a worker. A routing
+decision with `worker_selected: true` and `worker_ran: false` only means a model
+was selected; it is not proof a worker ran. Actual dispatch, status, and usage
+come separately from the host's native single-call facility, and the outcome is
+recorded after it returns through `format_report` or the host result.
+
+## Report fields
+
+`resolve_route` returns `route`, `worker_selected`, `worker_ran`,
+`worker_model`, `effort`, `fallback_reason`, `config_path`, and `config_status`.
+`format_report` adds the host outcome: `status`, `worker_ran` (true only for
+`ok`, `failed`, `cancelled`, or `denied`), and `usage`. Report the actual route,
+worker model, effort, status, fallback reason, and available usage. Missing
+usage is reported as `"unknown"`, never zero. Do not present a worker-only cost
+estimate as total savings.
+
+## Executable reference
+
+`skills/tierly/scripts/route.py` is a standard-library-only executable reference
+for config validation and route selection. It is not a custom model client or a
+worker dispatcher. Hosts that cannot run Python apply the same rules manually.

@@ -6,10 +6,45 @@ benchmarks/results/
 plugins/tierly/evals/results/
 *.jsonl
 .DS_Store
-# Local Claude Code settings and locally installed skills (never part of the plugin)
+# Local host settings, model configuration, and credentials
 .claude/
 .agents/
+.codegraph/
+/.tierly/
+.env
+.env.*
 skills-lock.json
+
+# Local planning, research archive, and retired repository tooling
+/docs/
+/examples/
+/.local/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/ci.yml
+/.codespellrc
+/.markdownlint-cli2.jsonc
+
+# Historical benchmarks: keep only the paired suite's T03, T04, and T09 public
+/benchmarks/README.md
+/benchmarks/run_benchmark.py
+/benchmarks/tasks/*
+!/benchmarks/tasks/T03-*.json
+!/benchmarks/tasks/T04-*.json
+!/benchmarks/tasks/T09-*.json
+/benchmarks/checks/check_t*.py
+!/benchmarks/checks/check_t03.py
+!/benchmarks/checks/check_t04.py
+!/benchmarks/checks/check_t09.py
+/benchmarks/checks/hidden/*
+!/benchmarks/checks/hidden/T04/
+!/benchmarks/checks/hidden/T09/
+/benchmarks/fixtures/calc/
+/benchmarks/reference/*
+!/benchmarks/reference/T03/
+!/benchmarks/reference/T04/
+!/benchmarks/reference/T09/
 
 # Locked temp folders left by sandboxed test runs on Windows
 .conductor-pytest-*/
