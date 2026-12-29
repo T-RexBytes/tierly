@@ -1,81 +1,84 @@
 # Tierly
 
-<p align="center"><img src="docs/assets/tierly-logo.png" alt="Tierly" width="420"></p>
-
-**Research snapshot.** Tierly is not installable. It is not a Claude Code plugin or skill, and
-there is no marketplace manifest. The manifests were removed in 2026-12 and the repo now keeps
-the prompt prototypes, the benchmark harness and the recorded results of an experiment.
-Tierly is a Claude Code plugin that plans larger tasks, routes work to suitable Claude tiers,
-checks non-trivial changes with a watcher, and reports what ran. It runs only when you invoke it.
-
 [![CI](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml/badge.svg)](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml)
 
-## The measured result
+Tierly is an opt-in, installable Agent Skill. The goal: a capable master plans and reviews
+while cheaper workers make routine edits and run checks at suitable effort. Both roles can be
+pinned. The target default is the most capable eligible master where the host exposes a trusted
+ranking; otherwise keep the active model or ask the user to select one. The release must prove
+lower total cost at equal quality. Windows first, then Linux, then macOS.
 
-In a two-task pilot, Tierly cost **$0.60** against **$0.37** for plain Opus, about **1.6 times
-more**, with the same pass rate (2 of 2 tasks). One run per task; this is a pilot, not a
-statistically solid result.
+**Unreleased preview:** The current skill keeps the active chat model in charge. It can ask a
+separate worker for a proposal, but the active model still applies edits and runs checks. It
+does not yet pick the most capable master or let workers edit and test. Normal prompts do not
+activate Tierly.
 
-The cheap tiers' own work was a small part of the cost. Most of it was orchestration overhead on
-Opus. Savings were expected only where delegated work is large compared with planning, and that
-case was not measured. Method, per-task numbers and limits:
-[docs/BENCHMARK-RESULTS.md](docs/BENCHMARK-RESULTS.md).
+## Try the skill
 
-## What the experiment was
+1. From a trusted checkout, copy the [`skills/tierly/`](skills/tierly/) directory into your
+   host's Agent Skills directory. Keep `SKILL.md`, `references/config-and-routing.md`, and
+   `scripts/route.py` together. No plugin or separate model client is required.
+2. Reload skills using your host's normal process. Try an actual task explicitly:
 
-The idea: run one plan-first orchestrator that splits a task into micro-tasks, scores how much
-attention each one needs, and routes each to the cheapest Claude tier that can do it well. A
-read-only watcher then checks every non-trivial change, and failed work is redone one tier up.
+   ```text
+   Use Tierly: Review the parser's input validation and propose a regression test.
+   Worker model: provider/model-id
+   ```
 
-The prototypes assumed Claude Code subagents with per-agent `model` and `effort`, dispatched by
-a skill that ran only when invoked. Agents were plain Markdown with frontmatter; the routing
-table lived in one JSON file that the validator checked against the agent files.
+   Replace `provider/model-id` with an available worker model distinct from the active model.
+   Omit that line to use a saved pin or automatic selection. A one-run selection does not
+   rewrite config or override a conflicting pin.
+3. Check the report for the route, the model and effort that actually ran, and available
+   usage. A model selection is not proof that a worker ran.
 
-### Tiers used in the prototypes
+Loading the skill and dispatching a worker are separate capabilities. Delegation requires
+native selection of a separate model, bounded inputs, and timeout or cancellation. The preview
+uses tool-free workers. Future edit-and-test delegation will require enforceable scopes for
+both paths and commands. Auto worker selection also requires a permitted catalog, known
+pricing, and permission to save config. If a capability is missing, Tierly explains why.
+Tierly can stay on the active model when the task allows it. It does not silently change
+the chat model or fake a worker call. The optional routing helper uses only the Python standard library. Hosts
+without Python can follow the same routing rules manually.
 
-| Tier | Model / effort | Typical work |
-|---|---|---|
-| scout | Haiku / low | Read-only lookups |
-| worker | Haiku / medium | Mechanical edits from a clear specification |
-| builder | Sonnet / medium | Well-specified features and bug fixes |
-| builder-plus | Sonnet / high | Harder implementation and debugging |
-| architect | Opus / high | Design and judgment-heavy work |
-| watcher | Sonnet / high | Independent read-only review |
+## Model config and data
 
-## Repository layout
+Config lives at `~/.tierly/config.json` under your home directory. This is the default shape:
 
-| Path | What |
-|---|---|
-| `docs/BENCHMARK-RESULTS.md` | The pilot: numbers, method, how to read them |
-| `docs/BUILD-SPEC.md` | Historical design of the former plugin |
-| `docs/SAVINGS-MODEL.md` | Where savings were expected, and why they did not show up here |
-| `examples/orchestration/` | Prompt prototypes: orchestrator, six agents, reference files, evals |
-| `benchmarks/` | Harness, tasks, fixtures and check scripts |
-| `scripts/validate_repo.py` | Static checks over the prototypes and the routing table |
-| `tests/` | pytest suite for the validator and the benchmark harness |
+```json
+{
+  "schema_version": 1,
+  "orchestrator": "active",
+  "worker": { "mode": "auto", "model": null }
+}
+```
 
-`scripts/` and the tests still run on the snapshot, and the benchmark harness still runs its
-baseline variant. The Tierly benchmark variant does not: it was built around the former plugin and
-now needs a Claude plugin reconstructed by hand from `examples/orchestration/` in a separate
-directory. Plugin manifests must not come back here. See
-[benchmarks/README.md](benchmarks/README.md).
+On successful auto-setup, Tierly saves the selected worker and keeps the mode `auto` so it
+can revalidate the choice. To pin a worker, set `mode` to `pinned` and `model` to its ID. See
+[config and routing](skills/tierly/references/config-and-routing.md) for precedence, pricing,
+and fallback rules. Keep secrets out of the file. Remove the skill directory and reload to
+uninstall; delete `~/.tierly/config.json` separately if you also want to remove preferences.
 
-## Running the checks locally
+The worker receives the brief and only selected task inputs, not the conversation or
+credentials. The active model verifies any proposal before applying it. Don't delegate data
+you aren't authorized to share with the worker's provider.
+
+## Evidence and release status
+
+Local tests cover routing, config, benchmark validation, and simulated skill behavior. They do
+not prove live dispatch, portability, or savings. See the [paired benchmark procedure](benchmarks/PAIRED.md)
+for what we need to measure before making a savings claim.
+
+In the archived experiment, a two-task pilot estimated **$0.60 with Tierly vs. $0.37 without**,
+with both variants passing 2/2. That result belongs to the retired prototype, not this preview.
+
+## Develop locally
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python scripts/validate_repo.py
 python -m pytest -q
+python benchmarks/paired_benchmark.py --dry-run
 ```
 
-## History
-
-Tierly was built in 2026-11 as a Claude Code plugin and reached a working pilot but never a
-release. It was frozen as this snapshot in 2026-12: the plugin manifests were deleted, and
-`plugins/tierly/` became `examples/orchestration/`. The build spec, the guarantees and the MVP
-scope are kept as design records. See [CHANGELOG.md](CHANGELOG.md) and
-[docs/MVP.md](docs/MVP.md).
-
-## License
-
-MIT. Copyright Sourish Panda. See [LICENSE](LICENSE).
+See the [contributor guide](CONTRIBUTING.md).
+MIT, copyright Sourish Panda. See [LICENSE](LICENSE).

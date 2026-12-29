@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: e09-ambiguous-asks
-description: Resolve an ambiguous request before committing to a plan.
-expected_outcome: |
-  Ask exactly one concise clarifying question and wait for the user's answer before planning.
-context: {scaffold_script: place-files.sh}

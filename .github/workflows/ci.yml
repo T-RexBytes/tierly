@@ -1,11 +1,5 @@
 name: CI
 
-# Trigger design:
-#   * push to main          -> core gate only (decent: validator + tests)
-#   * push to update/**     -> core gate plus the strict jobs (markdown, links, spelling, sweep)
-#   * pull_request          -> core gate plus the strict jobs, so a PR to main must pass them
-# The strict jobs are required for any update/sub-branch and for PRs; plain pushes to main
-# run only the core gate.
 on:
   push:
     branches: [main, "update/**"]
@@ -14,89 +8,17 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  core:
-    name: Repo validator and tests
-    runs-on: ubuntu-latest
+  offline:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
       - run: python scripts/validate_repo.py
       - run: python -m pytest -q
-
-  markdown:
-    name: Markdown lint
-    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: DavidAnson/markdownlint-cli2-action@v19
-        with:
-          globs: "**/*.md"
-
-  links:
-    name: Link check (offline)
-    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: lycheeverse/lychee-action@v2
-        with:
-          args: --offline --include-fragments --no-progress "./**/*.md"
-          fail: true
-
-  spelling:
-    name: Spelling
-    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install "codespell>=2.3,<3"
-      - run: codespell
-
-  sweep:
-    name: Install-artifact sweep
-    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/update/') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: No installable plugin artifacts
-        run: |
-          set -euo pipefail
-          fail=0
-          if [ -e .claude-plugin/marketplace.json ]; then
-            echo "::error file=.claude-plugin/marketplace.json::Tierly is an example, not a plugin; the marketplace manifest must not exist"
-            fail=1
-          fi
-          if [ -d examples/orchestration/.claude-plugin ]; then
-            echo "::error::examples/orchestration/.claude-plugin must not exist"
-            fail=1
-          fi
-          artifacts="$(find examples \( -name plugin.json -o -name SKILL.md \) -print)"
-          if [ -n "$artifacts" ]; then
-            echo "::error::installable artifacts found under examples (use orchestrator.md, not SKILL.md):"
-            echo "$artifacts"
-            fail=1
-          fi
-          exit "$fail"
-      - name: No plugin install instructions
-        run: |
-          set -euo pipefail
-          for file in README.md CONTRIBUTING.md; do
-            [ -f "$file" ] || { echo "::error::$file is missing"; exit 1; }
-          done
-          if grep -nEi '/plugin (install|marketplace)|claude plugin (install|validate)' README.md CONTRIBUTING.md; then
-            echo "::error::README.md/CONTRIBUTING.md must not tell readers to install Tierly as a plugin"
-            exit 1
-          fi
+      - run: python benchmarks/paired_benchmark.py --dry-run

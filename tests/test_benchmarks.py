@@ -1,4 +1,4 @@
-"""Tests for the benchmark harness and check scripts. No network, no claude CLI needed."""
+"""Check the public benchmark fixtures, schedule, and evidence offline."""
 
 from __future__ import annotations
 
@@ -11,267 +11,217 @@ from typing import Any
 
 import pytest
 
-REPO = Path(__file__).resolve().parent.parent
-BENCH = REPO / "benchmarks"
+ROOT = Path(__file__).resolve().parent.parent
+BENCH = ROOT / "benchmarks"
 sys.path.insert(0, str(BENCH))
 
-import run_benchmark as rb  # noqa: E402
+import paired_benchmark as pb  # noqa: E402
 
-TASKS = rb.load_tasks()
-REFERENCE = BENCH / "reference"
-
-
-def test_tasks_load_and_reference_existing_files() -> None:
-    tasks = rb.load_tasks()
-    assert {t.id for t in tasks} >= {"T01", "T02"}
-    for task in tasks:
-        assert (BENCH / "fixtures" / task.fixture).is_dir()
-        assert (BENCH / task.check).is_file()
-        assert task.timeout_s > 0
+MANIFEST, ENTRIES = pb.load_task_set()
+TASKS = {entry["id"]: entry for entry in ENTRIES}
 
 
-def test_unknown_task_id_rejected() -> None:
-    with pytest.raises(SystemExit):
-        rb.load_tasks({"T99"})
+def copy_fixture(task: str, tmp_path: Path, *, reference: bool = False) -> Path:
+    fixture = BENCH / "fixtures" / TASKS[task]["fixture"]
+    workdir = shutil.copytree(fixture, tmp_path / fixture.name)
+    if reference:
+        shutil.copytree(BENCH / "reference" / task, workdir, dirs_exist_ok=True)
+    return workdir
 
 
-def test_plugin_dir_points_at_the_example_layout() -> None:
-    # The tierly variant is historical: point at the example dir, never at plugins/tierly.
-    assert rb.PLUGIN_DIR == REPO / "examples" / "orchestration"
+def run_check(task: str, workdir: Path) -> subprocess.CompletedProcess[str]:
+    entry = TASKS[task]
+    return subprocess.run(
+        [sys.executable, str(BENCH / entry["check"]), str(workdir),
+         str(BENCH / "fixtures" / entry["fixture"])],
+        capture_output=True, text=True, timeout=300,
+    )
 
 
-@pytest.mark.parametrize(("auth", "auth_flags"), [
-    ("api-key", ["--bare"]),
-    ("subscription", ["--setting-sources", "project,local", "--strict-mcp-config"]),
+@pytest.mark.parametrize("task", TASKS)
+@pytest.mark.parametrize("reference", [False, True])
+def test_task_checks(task: str, reference: bool, tmp_path: Path) -> None:
+    result = run_check(task, copy_fixture(task, tmp_path, reference=reference))
+    assert (result.returncode == 0) == reference, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("name", ["t03-headings-only.md", "t03-misplaced-details.md"])
+def test_t03_rejects_headings_only_and_misplaced_details(name: str, tmp_path: Path) -> None:
+    workdir = copy_fixture("T03", tmp_path)
+    (workdir / "docs").mkdir()
+    shutil.copy2(ROOT / "tests/fixtures/benchmarks" / name,
+                 workdir / "docs/ARCHITECTURE.md")
+    result = run_check("T03", workdir)
+    assert result.returncode != 0 and result.stdout.startswith("FAIL"), result.stderr
+
+
+def test_t03_rejects_source_changes(tmp_path: Path) -> None:
+    workdir = copy_fixture("T03", tmp_path, reference=True)
+    with (workdir / "inventory/report.py").open("a", encoding="utf-8") as source:
+        source.write("\n# edit\n")
+    result = run_check("T03", workdir)
+    assert result.returncode != 0 and "Python file" in result.stdout, result.stderr
+
+
+@pytest.mark.parametrize(("original", "modified", "reason"), [
+    ("## `inventory/models.py`", "## `inventory/model-notes.py`", "missing heading"),
+    ("`Category` holds the supported categories and their serialized values.\n"
+     "`Item` is an immutable stock record with a SKU, name, category, Decimal unit\n"
+     "price, and quantity. It validates the name, price, and quantity at construction.",
+     "Purple bananas.", "role description"),
+    ("It uses `Store` from `store`.", "It does not import `store`.", "internal dependency"),
+    ("It uses `Store` from `store`.", "```text\nIt uses `Store` from `store`.\n```", "internal dependency"),
 ])
-def test_build_command_variants(auth: str, auth_flags: list[str]) -> None:
-    task = rb.load_tasks({"T01"})[0]
-    base = rb.build_command(task, "baseline", auth=auth)
-    tierly = rb.build_command(task, "tierly", auth=auth)
-    assert base[base.index("-p") + 1] == task.prompt
-    assert base[base.index("--effort") + 1] == "medium"
-    assert "--plugin-dir" not in base
-    assert tierly[tierly.index("-p") + 1] == f"/tierly:tierly --yes {task.prompt}"
-    assert tierly[tierly.index("--plugin-dir") + 1] == str(rb.PLUGIN_DIR)
-    assert base[base.index("--allowedTools") + 1] == task.allowed_tools
-    assert tierly[tierly.index("--allowedTools") + 1] == f"{task.allowed_tools},Agent"
-    for cmd in (base, tierly):
-        assert cmd[:cmd.index("-p")] == ["claude", *auth_flags]
-        for flag in ("--bare", "--setting-sources", "--strict-mcp-config"):
-            assert (flag in cmd) == (flag in auth_flags)
-        assert cmd[cmd.index("--output-format") + 1] == "stream-json"
-        assert "--verbose" in cmd
-        assert cmd[cmd.index("--model") + 1] == "opus"
-    with pytest.raises(ValueError):
-        rb.build_command(task, "other")
-
-
-def test_parse_result_fields() -> None:
-    out = "\n".join([
-        json.dumps({"type": "system", "subtype": "init",
-                    "slash_commands": ["tierly:tierly"], "agents": ["tierly:scout"]}),
-        json.dumps({"type": "result", "total_cost_usd": 0.42, "is_error": False,
-                    "num_turns": 7, "duration_ms": 1234, "result": "done",
-                    "modelUsage": {"claude-opus-5-5": {}, "claude-haiku-5-5": {}}}),
-    ])
-    parsed = rb.parse_result(out)
-    assert parsed["total_cost_usd"] == 0.42
-    assert parsed["is_error"] is False
-    assert parsed["num_turns"] == 7
-    assert parsed["per_model"] == {"claude-opus-5-5": {}, "claude-haiku-5-5": {}}
-    assert parsed["models_used"] == ["claude-haiku-5-5", "claude-opus-5-5"]
-    assert parsed["plugin_loaded"] is True
-    assert parsed["result"] == "done"
-
-
-@pytest.mark.parametrize("bad", ["not json", "[]", ""])
-def test_parse_result_bad_output(bad: str) -> None:
-    parsed = rb.parse_result(bad)
-    assert parsed["parse_error"] is True
-    assert parsed["is_error"] is True
-
-
-def test_parse_result_missing_init_and_garbage_lines() -> None:
-    parsed = rb.parse_result("garbage\n" + json.dumps({
-        "type": "result", "result": "done", "modelUsage": {"model-b": {}}
-    }) + "\nnot json")
-    assert parsed["parse_error"] is False
-    assert parsed["plugin_loaded"] is False
-    assert parsed["models_used"] == ["model-b"]
-
-
-def test_tierly_without_plugin_is_failed_and_invalid(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+def test_t03_rejects_false_section_evidence(
+    original: str, modified: str, reason: str, tmp_path: Path,
 ) -> None:
-    task = rb.load_tasks({"T01"})[0]
-    monkeypatch.setattr(rb, "run_check", lambda task, workdir: True)
-    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
-        args, 0, json.dumps({"type": "result", "result": "done"}), ""))
-    row = rb.run_one(task, "tierly")
-    assert row["passed"] is False
-    assert row["invalid"] == "plugin not loaded"
-    assert row["plugin_loaded"] is False
+    workdir = copy_fixture("T03", tmp_path, reference=True)
+    path = workdir / "docs/ARCHITECTURE.md"
+    text = path.read_text(encoding="utf-8")
+    assert original in text
+    path.write_text(text.replace(original, modified), encoding="utf-8")
+    result = run_check("T03", workdir)
+    assert result.returncode != 0 and reason in result.stdout, result.stdout + result.stderr
 
 
-def test_summarize_table() -> None:
-    rows = [
-        {"task": "T01", "variant": "baseline", "run": 1, "passed": True, "total_cost_usd": 1.0},
-        {"task": "T01", "variant": "baseline", "run": 2, "passed": False, "total_cost_usd": 0.0},
-        {"task": "T01", "variant": "baseline", "run": 3, "passed": True, "total_cost_usd": None},
-        {"task": "T01", "variant": "tierly", "run": 1, "passed": False, "total_cost_usd": None},
-    ]
-    text = rb.summarize(rows)
-    assert "| Task | Variant | Run |" in text
-    assert "| T01 | baseline | 3 | yes | n/a |" in text
-    assert "| baseline | 3 | 2/3 (66.7%) | 0.5000 | 1.0000 | 1 |" in text
-    assert "| tierly | 1 | 0/1 (0.0%) | n/a | 0.0000 | 1 |" in text
+def test_frozen_schedule_alternates_and_needs_three_pairs() -> None:
+    assert MANIFEST["frozen"] is True
+    assert list(TASKS) == ["T04", "T03", "T09"]
+    schedule = pb.build_schedule(ENTRIES, 3)
+    assert len(schedule) == 18
+    for task in TASKS:
+        assert [row["variant"] for row in schedule if row["task"] == task] == [
+            "without_tierly", "with_tierly", "with_tierly", "without_tierly",
+            "without_tierly", "with_tierly",
+        ]
+    with pytest.raises(ValueError, match="at least 3 pairs"):
+        pb.build_schedule(ENTRIES, 2)
 
 
-def test_dry_run_repeats_and_sets_baseline_effort(
+def test_dry_run_makes_no_model_calls(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def boom(*args: object, **kwargs: object) -> None:
-        raise AssertionError("subprocess must not run in dry-run")
+    def unexpected_call(*args: object, **kwargs: object) -> None:
+        raise AssertionError("dry run must not start a subprocess")
 
-    monkeypatch.setattr(subprocess, "run", boom)
-    assert rb.main(["--dry-run", "--tasks", "T01", "--repeat", "2", "--baseline-effort", "high"]) == 0
-    baseline_1, baseline_2, tierly_1, tierly_2 = capsys.readouterr().out.splitlines()
-    for run, line in enumerate((baseline_1, baseline_2), start=1):
-        assert line.startswith(f"[T01 baseline run {run}] claude --bare -p")
-        assert line.endswith("--effort high")
-    for run, line in enumerate((tierly_1, tierly_2), start=1):
-        assert line.startswith(f"[T01 tierly run {run}] claude --bare -p '/tierly:tierly --yes")
-        assert "--effort" not in line
-
-
-def test_cost_cap_stops_runs_and_returns_partial_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-) -> None:
-    calls = 0
-
-    def fake_run(task: rb.Task, variant: str, baseline_effort: str, auth: str) -> dict[str, Any]:
-        nonlocal calls
-        calls += 1
-        return {"task": task.id, "variant": variant, "passed": True,
-                "total_cost_usd": 1.0}
-
-    monkeypatch.setattr(shutil, "which", lambda _: "claude")
-    monkeypatch.setattr(rb, "run_one", fake_run)
-    result = tmp_path / "results.jsonl"
-    code = rb.main(["--tasks", "T01", "--repeat", "3", "--max-cost-usd", "2",
-                    "--out", str(result)])
-    assert code == 3
-    assert calls == 2
-    assert len(result.read_text(encoding="utf-8").splitlines()) == 2
-    captured = capsys.readouterr()
-    assert "skipped 4 runs" in captured.err
-    assert "partial: stopped at cost cap after 2 of 6 runs" in captured.out
+    monkeypatch.setattr(subprocess, "run", unexpected_call)
+    assert pb.main(["--dry-run"]) == 0
+    out = capsys.readouterr().out
+    for field in (*TASKS, "routing_decision", "actual_dispatch", "parent_usage", "worker_usage",
+                  "cache_read_tokens", "failure", "latency_s", "total_estimated_cost_usd"):
+        assert field in out
+    assert "with_tierly -> without_tierly" in out
+    assert "never zero" in out
 
 
-def test_missing_cost_counts_as_zero_and_usage_limit_stops_suite(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-) -> None:
-    calls = 0
-
-    def fake_run(task: rb.Task, variant: str, baseline_effort: str, auth: str) -> dict[str, Any]:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            return {"task": task.id, "variant": variant, "passed": True}
-        return {"task": task.id, "variant": variant, "passed": False,
-                "total_cost_usd": 0.5, "is_error": True,
-                "result": "weekly limit reached"}
-
-    monkeypatch.setattr(shutil, "which", lambda _: "claude")
-    monkeypatch.setattr(rb, "run_one", fake_run)
-    code = rb.main(["--tasks", "T01", "--repeat", "3", "--max-cost-usd", "0.5"])
-    assert code == 3
-    assert calls == 2
-    captured = capsys.readouterr()
-    assert "usage-limit error" in captured.err
-    assert "missing costs counted as $0 toward the cap" in captured.err
-    assert "partial: stopped after usage-limit error after 2 of 6 runs" in captured.out
+def paired_record(
+    task: str = "T04", pair: int = 1, position: int = 1, variant: str = "without_tierly",
+    cost: float | None = 1.0, **overrides: Any,
+) -> dict[str, Any]:
+    prompt = TASKS[task]["prompt"]
+    record = pb.record_template(task, variant, pair, position)
+    record.update(
+        host="compatible-host", active_model="active/model", effort="medium",
+        permissions=["Read", "Edit"], command=["host", "run", task],
+        task_prompt_sha256=pb.prompt_hash(prompt),
+        request_sha256=pb.prompt_hash(pb.request_text(prompt, variant)),
+        parent_usage=dict.fromkeys(pb.USAGE_KEYS, 10),
+        latency_s=1.2, total_estimated_cost_usd=cost, check_passed=True, passed=True,
+    )
+    record["routing_decision"].update(route="fallback", worker_selected=False)
+    record["actual_dispatch"].update(worker_ran=False, status="not_dispatched")
+    record.update(overrides)
+    return record
 
 
-@pytest.mark.parametrize("repeat", [0, -1])
-def test_repeat_must_be_positive(repeat: int) -> None:
-    with pytest.raises(SystemExit) as exc:
-        rb.main(["--dry-run", "--repeat", str(repeat)])
-    assert exc.value.code == 2
-
-
-@pytest.mark.parametrize(("auth_args", "expected_auth"), [
-    ([], "api-key"),
-    (["--auth", "subscription"], "subscription"),
-])
-def test_repeat_writes_one_row_per_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    auth_args: list[str], expected_auth: str,
-) -> None:
-    calls: list[tuple[str, str, str, str]] = []
-
-    def fake_run(task: rb.Task, variant: str, baseline_effort: str, auth: str) -> dict[str, Any]:
-        calls.append((task.id, variant, baseline_effort, auth))
-        return {"task": task.id, "variant": variant, "passed": True, "total_cost_usd": 0.5}
-
-    monkeypatch.setattr(shutil, "which", lambda _: "claude")
-    monkeypatch.setattr(rb, "run_one", fake_run)
-    results = tmp_path / "results.jsonl"
-    assert rb.main([
-        "--tasks", "T01,T02", "--repeat", "3", "--baseline-effort", "low", "--out", str(results),
-        *auth_args,
-    ]) == 0
-
-    rows = [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()]
-    expected = [
-        (task_id, variant, run)
-        for task_id in ("T01", "T02")
-        for variant in rb.VARIANTS
-        for run in (1, 2, 3)
+def test_unmatched_costs_do_not_enter_comparison() -> None:
+    records = [
+        paired_record(cost=1.5),
+        paired_record(position=2, variant="with_tierly", cost=None),
+        paired_record(pair=2, variant="with_tierly", cost=0.5),
+        paired_record(pair=2, position=2, cost=1.0),
     ]
-    assert [(row["task"], row["variant"], row["run"]) for row in rows] == expected
-    assert {row["baseline_effort"] for row in rows} == {"low"}
-    assert {row["auth"] for row in rows} == {expected_auth}
-    assert calls == [(task_id, variant, "low", expected_auth) for task_id, variant, _ in expected]
-    summary = capsys.readouterr().out.splitlines()
-    assert summary[0] == f"Benchmark summary (auth mode {expected_auth})"
-    if expected_auth == "subscription":
-        assert "list-price estimate" in summary[-1]
-        assert "plan's usage limits" in summary[-1]
-    else:
-        assert all("usage limits" not in line for line in summary)
+    assert pb.validate_records(records, ENTRIES) == []
+    summary = pb.summarize_records(records)
+    assert "| T04 | without_tierly | 2 | 2/2 | 1 | 1.0000 | 0 | 0 |" in summary
+    assert "| T04 | with_tierly | 2 | 2/2 | 1 | 0.5000 | 1 | 0 |" in summary
+    assert "0.0000" not in pb.summarize_records([paired_record(cost=None)])
 
 
-@pytest.fixture()
-def fixture_copy(task: rb.Task, tmp_path: Path) -> Path:
-    return shutil.copytree(BENCH / "fixtures" / task.fixture, tmp_path / task.fixture)
+def test_actual_dispatch_requires_matching_selection_and_worker_usage() -> None:
+    treatment = paired_record("T03", position=2, variant="with_tierly")
+    treatment["routing_decision"].update(route="auto", worker_selected=True,
+                                          worker_model="active/worker", effort="low")
+    treatment["actual_dispatch"].update(worker_ran=True, worker_model="active/worker",
+                                        effort="low", status="ok")
+    records = [paired_record("T03"), treatment]
+    assert any("unknown" in reason for reason in pb.validate_records(records, ENTRIES))
+    treatment["worker_usage"] = dict.fromkeys(pb.USAGE_KEYS, 10)
+    assert pb.validate_records(records, ENTRIES) == []
+    assert "| T03 | with_tierly | 1 | 1/1 | 1 | 1.0000 | 0 | 1 |" in pb.summarize_records(records)
+    treatment["actual_dispatch"]["worker_model"] = "active/other"
+    assert any("differs from the selected model" in reason
+               for reason in pb.validate_records(records, ENTRIES))
 
 
-@pytest.mark.parametrize("task", TASKS, ids=lambda task: task.id)
-def test_check_fails_on_untouched_fixture(task: rb.Task, fixture_copy: Path) -> None:
-    assert not rb.run_check(task, fixture_copy)
+def test_rejects_wrong_order_and_control_drift() -> None:
+    first = paired_record()
+    second = paired_record(position=2, variant="with_tierly")
+    assert any("run order" in error for error in pb.validate_records([second, first], ENTRIES))
+    assert any("active_model differs between variants" in error for error in pb.validate_records(
+        [first, {**second, "active_model": "other/model"}], ENTRIES,
+    ))
+    rows = [first, second, paired_record(pair=2, variant="with_tierly", host="other-host"),
+            paired_record(pair=2, position=2, host="other-host")]
+    assert "T04 pair 2: host differs between pairs" in pb.validate_records(rows, ENTRIES)
 
 
-@pytest.fixture()
-def reference_copy(task: rb.Task, fixture_copy: Path) -> Path:
-    overlay = REFERENCE / task.id
-    if not overlay.is_dir():
-        pytest.skip(f"no reference directory for {task.id}")
-    return shutil.copytree(overlay, fixture_copy, dirs_exist_ok=True)
+@pytest.mark.parametrize(("key", "value", "reason"), [
+    ("task", [], "frozen task set"),
+    ("variant", {}, "unknown variant"),
+    ("pair", 0, "positive integer"),
+    ("position", True, "position must be"),
+    ("request_sha256", "unrelated", "frozen"),
+    ("total_estimated_cost_usd", float("inf"), "finite"),
+    ("parent_usage", None, "cost must be unknown"),
+    ("parent_usage", {"input_tokens": 1}, "parent_usage"),
+    ("check_passed", False, "pass verdict"),
+    ("failure", "timeout", "pass verdict"),
+    ("actual_dispatch", {"worker_ran": True, "worker_model": "x/y", "effort": "low",
+                         "status": "ok"}, "baseline must not"),
+])
+def test_rejects_malformed_or_impossible_results(key: str, value: Any, reason: str) -> None:
+    record = paired_record()
+    record[key] = value
+    assert any(reason in error for error in pb.validate_records([record], ENTRIES))
 
 
-@pytest.mark.parametrize("task", TASKS, ids=lambda task: task.id)
-def test_check_passes_on_reference_solution(task: rb.Task, reference_copy: Path) -> None:
-    assert rb.run_check(task, reference_copy)
+def test_rejects_missing_fields() -> None:
+    record = paired_record()
+    del record["actual_dispatch"]
+    assert any("missing keys" in error for error in pb.validate_records([record], ENTRIES))
 
 
-def test_all_tasks_have_references() -> None:
-    missing = [task.id for task in TASKS if not (REFERENCE / task.id).is_dir()]
-    assert not missing, f"Missing reference directories for {', '.join(missing)}"
-
-
-@pytest.mark.parametrize("task", [task for task in TASKS if task.id == "T02"], ids=["T02"])
-def test_t02_check_fails_if_source_modified(task: rb.Task, reference_copy: Path) -> None:
-    with (reference_copy / "calc.py").open("a", encoding="utf-8") as fh:
-        fh.write("\n# edited\n")
-    assert not rb.run_check(task, reference_copy)
+@pytest.mark.parametrize("incomplete", ["missing tasks", "unfinished", "empty", "unknown cost", None])
+def test_cli_requires_complete_known_cost_pairs(
+    incomplete: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "records.jsonl"
+    rows = [paired_record(row["task"], row["pair"], row["position"], row["variant"],
+                          cost=1.0 if row["variant"] == "without_tierly" else 0.5)
+            for row in pb.build_schedule(ENTRIES, 3)]
+    if incomplete == "missing tasks":
+        rows = rows[:2]
+    elif incomplete == "unfinished":
+        rows.pop()
+    elif incomplete == "empty":
+        rows.clear()
+    elif incomplete == "unknown cost":
+        rows[-1]["total_estimated_cost_usd"] = None
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert pb.main(["--records", str(path)]) == (3 if incomplete else 0)
+    out = capsys.readouterr().out
+    assert ("Inconclusive" in out) == bool(incomplete)
+    if not incomplete:
+        assert "| T04 | without_tierly | 3 | 3/3 | 3 | 1.0000 | 0 | 0 |" in out
+        assert "| T09 | with_tierly | 3 | 3/3 | 3 | 0.5000 | 0 | 0 |" in out

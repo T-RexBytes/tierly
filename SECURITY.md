@@ -4,10 +4,7 @@ This policy covers the T-RexBytes/tierly repository.
 
 ## Supported versions
 
-| Version | Supported |
-|---|---|
-| 0.1.x | Yes |
-| Other versions | No; please upgrade |
+Tierly is an unreleased preview. Report issues in the current skill under `skills/tierly/`.
 
 ## Reporting a vulnerability
 
@@ -25,11 +22,10 @@ You can expect an acknowledgement within 7 days and a status update within 14 da
 - Prompt injection that makes a Tierly agent act on instructions found in files, tool output or
   web content.
 - Any way Tierly widens permissions, bypasses permission prompts, or changes user configuration.
-- Agents writing outside their owned paths, or the watcher missing a destructive change because
-  of how Tierly builds briefs.
-- Tierly affecting sessions or work outside a `/tierly` invocation.
+- Worker inputs exposing unrelated files or credentials.
+- Tierly affecting sessions or work without an explicit invocation.
 
 ## Out of scope
 
-- Vulnerabilities in Claude Code, Claude models or other plugins (report those to their owners).
+- Vulnerabilities in a host or model provider (report those to their owners).
 - Cost overruns without a security impact (open a normal issue).
