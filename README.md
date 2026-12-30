@@ -10,6 +10,21 @@ Tierly is an opt-in [Agent Skill](https://agentskills.io/specification) for dele
 
 **Current release:** [v0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2), a Windows-first preview. The skill is portable; worker capabilities depend on the harness.
 
+## Try Tierly Proof from source
+
+**Delegate one bounded task, keep the primary model in charge, and see what actually ran.**
+The unreleased [Tierly Proof preview](integrations/proof/README.md) shows that workflow in
+under a minute. It runs offline, with no account, model, or project setup:
+
+```sh
+python integrations/proof/cli.py demo
+python integrations/proof/cli.py demo --json | python integrations/proof/cli.py verify -
+```
+
+The demo uses a synthetic proposal. The optional Windows source integration can also request
+one real, tool-free Codex proposal. The content-free receipt distinguishes replay, unverified
+dispatch, and an observed proposal. A receipt is not an attestation or proof of review.
+
 ## Install Tierly
 
 1. Download the skill ZIP from the [release](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2) and verify it against the attached SHA-256 checksum. Alternatively, check out the release tag and use [`skills/tierly/`](skills/tierly/).
@@ -50,7 +65,22 @@ If the harness cannot install files, copy the folder yourself. If its discovery 
 
 ## Use Tierly
 
-Once Tierly is available, make a direct request:
+Tierly does not replace your harness's native delegation. Its added workflow is a bounded
+handoff: define what the worker gets, review what came back, and show what the active model
+verified before applying anything.
+
+```text
+Use Tierly: Plan the handoff for this bug. Do not dispatch.
+Use Tierly: Review this proposal against the repository. Do not dispatch. Show the review card.
+Use Tierly: Implement this fix on the active model only. Do not delegate.
+```
+
+Each example is a separate chat request. The review card separates the **Decision**,
+**Verified**, and **Remaining** items. Explicit no-dispatch requests do not consult worker
+routing preferences. These are skill instructions for the active chat, not flags for the
+separate native proposal or edit commands.
+
+For a native worker proposal, make a direct request:
 
 ```text
 Use Tierly: Review parser.py and propose one regression test. Do not edit files or run tests.
@@ -75,4 +105,4 @@ To upgrade, move the old `tierly` folder outside the skills directory and copy i
 - [Security policy](SECURITY.md) and [public issue tracker](https://github.com/T-RexBytes/tierly/issues)
 - [Changelog](CHANGELOG.md), [MIT license](LICENSE), and [paired benchmark method](benchmarks/PAIRED.md)
 
-CI runs offline checks. Skill discovery does not prove live delegation, and this preview does not establish lower total cost at equal quality.
+CI runs offline checks. Skill discovery does not prove live delegation, and this preview does not establish lower total cost at equal quality. The [stock-native comparison](benchmarks/native_default/README.md) tests a separate question: whether Tierly improves on a harness with its own delegation still available. The study planner and synthetic report run offline; live comparison results are not yet established.

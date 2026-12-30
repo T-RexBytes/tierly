@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tierly proposal receipt v1",
+  "description": "Content-free shape. Use the Tierly CLI for cross-field validation. Neither shape nor consistency authenticates a receipt.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source", "selection", "dispatch", "isolation", "terminal", "proposal", "review", "outcome"],
+  "properties": {
+    "schema": {"const": "tierly.proposal-receipt/v1"},
+    "source": {"enum": ["replay", "native"]},
+    "selection": {"enum": ["inactive", "unavailable", "distinct"]},
+    "dispatch": {"enum": ["not_live", "not_dispatched", "confirmed", "unknown"]},
+    "isolation": {"enum": ["not_confirmed", "fixture_only", "host_confirmed"]},
+    "terminal": {"enum": ["not_started", "completed", "failed", "cancelled", "unknown"]},
+    "proposal": {"enum": ["not_received", "replayed", "received"]},
+    "review": {"enum": ["not_performed", "fixture_accepted", "fixture_rejected"]},
+    "outcome": {"enum": ["inactive", "blocked", "replay_completed", "replay_rejected", "proposal_ready", "failed", "cancelled", "unverified"]}
+  }
+}

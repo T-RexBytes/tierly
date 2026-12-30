@@ -126,6 +126,16 @@ def test_skill_documents_active_model_workflow() -> None:
         assert phrase in lower, f"missing workflow phrase: {phrase}"
 
 
+def test_handoff_commands_keep_review_and_dispatch_separate() -> None:
+    body = skill_body()
+    handoff = body.split("## Handoff requests", 1)[1].split("## Config and routing", 1)[0]
+    assert handoff.count("Use Tierly:") == 4
+    assert "stop before worker capability checks and do not read routing preferences" in handoff
+    assert "No fallback unless authorized" in handoff
+    assert all(field in handoff for field in ("**Decision**", "**Verified**", "**Remaining**"))
+    assert "An accepted proposal is not proof that a patch was applied or a test passed" in handoff
+
+
 def transcript_text() -> str:
     assert TRANSCRIPT.is_file(), "S2 offline transcript fixture is missing"
     return TRANSCRIPT.read_text(encoding="utf-8")

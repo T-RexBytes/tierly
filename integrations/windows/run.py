@@ -272,12 +272,16 @@ class Actions(Commands):
 
 
 def check_scope(actions):
-    # Open without truncating or writing. A started command alone is not a scope check.
-    code = """import sys
+    # Open without writing. Reserve a distinct exit code for an observed permissions mismatch.
+    mismatch = 42
+    code = f"""import sys
 owned, check, allow_edit = sys.argv[1:]
 for path in (owned, check):
-    with open(path, 'rb') as handle:
-        handle.read(1)
+    try:
+        with open(path, 'rb') as handle:
+            handle.read(1)
+    except PermissionError:
+        sys.exit({mismatch})
     try:
         with open(path, 'r+b'):
             pass
@@ -285,14 +289,19 @@ for path in (owned, check):
     except PermissionError:
         writable = False
     if writable != (path == owned and allow_edit == 'edit'):
-        sys.exit(1)
+        sys.exit({mismatch})
 """
     deadline = time.monotonic() + 15
     for mode in ("check", "edit"):
         probe = actions.exec(f"scope-{mode}", ["-I", "-S", "-B", "-c", code,
                              str(actions.owned), str(actions.check), mode], deadline, mode)
-        if probe["exitCode"] != 0:
+        exit_code = probe.get("exitCode")
+        if type(exit_code) is not int:
+            raise RuntimeError(f"native MXC {mode} probe returned no valid exit code; file grants were not verified")
+        if exit_code == mismatch:
             raise RuntimeError(f"native MXC {mode} profile did not enforce the expected file grants")
+        if exit_code != 0:
+            raise RuntimeError(f"native MXC {mode} probe failed (exit {exit_code}); file grants were not verified")
 
 
 def stop_turn(host, tid, turn_id, start_req, evidence):
@@ -341,7 +350,9 @@ def stop_turn(host, tid, turn_id, start_req, evidence):
 
 
 def turn(host, model, effort, root, tools, inputs, callback, deadline, evidence, *,
-         permission_profile="tierly-check", instructions=""):
+         permission_profile="tierly-check", instructions="", proposal_only=False):
+    if proposal_only and (tools or callback is not None):
+        raise ValueError("proposal worker cannot have actions")
     thread = host.ask("thread/start", {"model": model, "modelProvider": "openai", "cwd": str(root),
         "config": {"model_reasoning_effort": effort}, "ephemeral": True, "isolatedDynamicTools": True,
         "baseInstructions": "Use only the supplied tools for the authorized task.",
@@ -352,6 +363,11 @@ def turn(host, model, effort, root, tools, inputs, callback, deadline, evidence,
             or not thread["isolatedDynamicTools"] or thread["instructionSources"]):
         raise RuntimeError("native host did not confirm the requested isolated model and effort")
     tid = thread["thread"]["id"]
+    if proposal_only:
+        if (thread["isolatedDynamicTools"] is not True or thread["instructionSources"] != []
+                or thread["thread"].get("ephemeral") is not True):
+            raise RuntimeError("native host did not confirm a tool-free ephemeral thread")
+        evidence["proposal_isolation_confirmed"] = True
     evidence.update(thread_id=tid, model=thread["model"], effort=thread["reasoningEffort"])
     if time.monotonic() >= deadline:
         raise TimeoutError("deadline expired before turn/start")
@@ -374,6 +390,8 @@ def turn(host, model, effort, root, tools, inputs, callback, deadline, evidence,
                 continue
             if method == "item/tool/call" and p["turnId"] == turn_id:
                 evidence["dispatched"] = True
+                if proposal_only:
+                    raise RuntimeError("unexpected proposal worker tool request")
                 if time.monotonic() >= deadline:
                     raise TimeoutError("worker action arrived after turn deadline")
                 output = callback(p["tool"], p["arguments"])
@@ -384,8 +402,14 @@ def turn(host, model, effort, root, tools, inputs, callback, deadline, evidence,
                 evidence["dispatched"] = True
                 if evidence["usage"]["totalTokens"] > 20_000:
                     raise ValueError("observed token stop threshold exceeded")
-            elif method == "item/completed" and p.get("turnId") == turn_id and p["item"]["type"] == "agentMessage":
-                evidence["answer"] = p["item"]["text"]
+            elif method in ("item/started", "item/completed") and p.get("turnId") == turn_id:
+                item = p["item"]
+                if proposal_only and item["type"] not in ("agentMessage", "userMessage", "reasoning", "plan"):
+                    raise RuntimeError("unexpected non-text action in proposal thread")
+                if method == "item/completed" and item["type"] == "agentMessage":
+                    evidence["answer"] = item["text"]
+                    if proposal_only and isinstance(item["text"], str) and item["text"].strip():
+                        evidence["dispatched"] = True
             elif method == "turn/completed" and p["turn"]["id"] == turn_id:
                 evidence["terminal_status"] = p["turn"]["status"]
                 if evidence["terminal_status"] != "completed" or evidence.get("dispatched") is not True:
@@ -448,6 +472,17 @@ def dispatch(actions, skill, task, master, worker, effort, deadline, evidence):
         worker_model=worker, effort=effort, usage=evidence["worker"].get("usage"))
 
 
+def subscription_window(host):
+    account = host.ask("account/read", {"refreshToken": False})["account"]
+    if not account or account["type"] != "chatgpt":
+        raise ValueError("use an existing ChatGPT subscription; no API key fallback")
+    limits = host.ask("account/rateLimits/read")["rateLimits"]["primary"]
+    used = limits.get("usedPercent") if limits else None
+    if not limits or limits.get("windowDurationMins") != 300 or type(used) not in (int, float) or not 0 <= used <= 60:
+        raise ValueError("requires at least 40% of the five-hour subscription window remaining")
+    return limits
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("request", nargs="?")
@@ -496,14 +531,7 @@ def main(argv=None):
         check_scope(actions)
         evidence["preflight"] = "passed"
         if not args.preflight:
-            account = host.ask("account/read", {"refreshToken": False})["account"]
-            if not account or account["type"] != "chatgpt":
-                raise ValueError("use an existing ChatGPT subscription; no API key fallback")
-            limits = host.ask("account/rateLimits/read")["rateLimits"]["primary"]
-            used = limits.get("usedPercent") if limits else None
-            if not limits or limits.get("windowDurationMins") != 300 or type(used) not in (int, float) or not 0 <= used <= 60:
-                raise ValueError("requires at least 40% of the five-hour subscription window remaining")
-            evidence["quota_before"] = limits
+            evidence["quota_before"] = subscription_window(host)
             dispatch(actions, skill, task, args.master, args.worker, args.effort,
                      time.monotonic() + 90, evidence)
             try:

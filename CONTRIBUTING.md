@@ -7,7 +7,8 @@ Documentation, fixes, regression tests, and harness compatibility reports are we
 | Path | Responsibility |
 | --- | --- |
 | [`skills/tierly/`](skills/tierly/) | Portable Agent Skill, routing reference, and read-only selection helper. Keep it opt-in and free of new runtime dependencies. |
-| [`integrations/windows/`](integrations/windows/) | Optional installer and Windows bridge. Do not make them prerequisites for the portable skill. |
+| [`integrations/windows/`](integrations/windows/) | Optional installer, native proposal adapter, and scoped Windows bridge. Do not make them prerequisites for the portable skill. |
+| [`integrations/proof/`](integrations/proof/) | Optional offline demo, content-free receipt contract and local profiling. Receipts never authenticate a producer or replace native evidence. |
 | [`tests/`](tests/) | Product regressions. Keep CI and the test suite free of live model calls. |
 | [`benchmarks/`](benchmarks/) | Matched cost and quality comparisons. Follow the [paired benchmark procedure](benchmarks/PAIRED.md) and do not change frozen inputs mid-study. |
 

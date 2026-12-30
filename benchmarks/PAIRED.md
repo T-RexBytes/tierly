@@ -8,7 +8,9 @@ model, effort, and permissions for both variants.
 Live runs need explicit spend approval. Start on Windows after a real worker has made scoped
 edits and run an approved test. Use the same master in both variants; only the baseline runs
 it alone. Do not count a proposal-only run as proof of worker execution. No live result or
-savings claim is recorded here yet.
+savings claim is recorded here yet. The solo baseline is intentional; this study cannot
+establish an advantage over a plain harness that already delegates. For that question see
+[the separate stock-native comparison](native_default/README.md).
 
 ## Frozen task set
 

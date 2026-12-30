@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Added explicit planning, active-only and proposal-review requests with an active-model review card.
+- Added the offline stock-native comparison planner and ledger report. The protocol requires native
+  delegation in both stock control arms and in the Tierly arm; no live comparative result is claimed.
+- Added the optional Tierly Proof preview: a reproducible offline proposal replay, a versioned
+  content-free receipt, and a validator that keeps replay, live dispatch, and unknown results distinct.
+- Added a separate opt-in Windows/Codex proposal command with an isolated, tool-free worker.
+  It returns a proposal for active-model review and never applies edits or runs the proposed check.
+- Added a model-free local profiler to separate Python process startup from receipt and replay work.
+  The portable skill ZIP and its runtime requirements are unchanged.
+
 ## [0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2) — 2026-12-30
 
 Windows-first preview. Skill discovery and removal were verified on Windows in Codex CLI,

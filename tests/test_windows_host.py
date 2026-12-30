@@ -163,10 +163,25 @@ def test_preflight_checks_both_profiles_without_running_checker(files):
     assert [params["permissionProfile"] for _, params in host.calls] == ["tierly-check", "tierly-edit"]
     assert all(params["command"][4] == "-c" for _, params in host.calls)
     assert before == [file.read_bytes() for file in files[1:]]
-    rejected = Native([1])
-    with pytest.raises(RuntimeError, match="did not enforce"):
-        bridge.check_scope(bridge.Actions(rejected, *files))
-    assert len(rejected.calls) == 1
+    # Without the sandbox, the same probe sees writable files in the read-only profile.
+    command = host.calls[0][1]["command"]
+    assert subprocess.run(command, capture_output=True, timeout=5).returncode == 42
+    assert before == [file.read_bytes() for file in files[1:]]
+
+
+@pytest.mark.parametrize(("exits", "error"), [
+    ([42], "check profile did not enforce"),
+    ([1100002], r"check probe failed \(exit 1100002\); file grants were not verified"),
+    ([0, 1], r"edit probe failed \(exit 1\); file grants were not verified"),
+    ([False], "check probe returned no valid exit code"),
+])
+def test_preflight_fails_closed_on_probe_failure(files, exits, error):
+    host = Native(exits)
+    actions = bridge.Actions(host, *files)
+    with pytest.raises(RuntimeError, match=error):
+        bridge.check_scope(actions)
+    assert [params["processId"] for _, params in host.calls] == ["scope-check", "scope-edit"][:len(exits)]
+    assert actions.events == []
 
 
 @pytest.mark.parametrize("stale_after_review", [False, True])
