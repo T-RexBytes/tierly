@@ -258,8 +258,10 @@ def _check_dispatch(record: dict[str, Any]) -> str | None:
     if ran and (dispatch["worker_model"] != routing["worker_model"]
                 or dispatch["effort"] != routing["effort"]):
         return "worker dispatch differs from the selected model or effort"
-    if not ran and record["worker_usage"] is not None:
-        return "worker usage requires actual dispatch"
+    if not ran and any(value is not None for value in (
+        dispatch["worker_model"], dispatch["effort"], record["worker_usage"],
+    )):
+        return "actual worker details require dispatch"
     if status in ("failed", "cancelled", "denied") and record["failure"] is None:
         return "unsuccessful worker dispatch must record a failure"
     return None
@@ -438,12 +440,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         gaps = coverage_gaps(records, {entry["id"] for entry in entries}, pairs)
         unknown = any(row["total_estimated_cost_usd"] is None for row in records)
+        tiny = {entry["id"] for entry in entries if entry["role"] == "tiny"}
+        route_gaps = sorted({row["task"] for row in records if row["variant"] == "with_tierly"
+                             and row["actual_dispatch"]["worker_ran"] != (row["task"] not in tiny)})
         if gaps:
             print(f"Inconclusive: incomplete coverage for {', '.join(gaps)}.\n")
         if unknown:
             print("Inconclusive for savings: one or more run costs are unknown.\n")
+        if route_gaps:
+            print(f"Inconclusive for savings: worker dispatch differs from the frozen plan for "
+                  f"{', '.join(route_gaps)}.\n")
         print(summarize_records(records))
-        return 3 if gaps or unknown else 0
+        return 3 if gaps or unknown or route_gaps else 0
 
     try:
         schedule = build_schedule(entries, pairs)

@@ -148,20 +148,40 @@ def test_unmatched_costs_do_not_enter_comparison() -> None:
     assert "0.0000" not in pb.summarize_records([paired_record(cost=None)])
 
 
+def record_worker_run(record: dict[str, Any]) -> None:
+    record["routing_decision"].update(route="auto", worker_selected=True,
+                                      worker_model="active/worker", effort="low")
+    record["actual_dispatch"].update(worker_ran=True, worker_model="active/worker",
+                                    effort="low", status="ok")
+    record["worker_usage"] = dict.fromkeys(pb.USAGE_KEYS, 10)
+
+
 def test_actual_dispatch_requires_matching_selection_and_worker_usage() -> None:
     treatment = paired_record("T03", position=2, variant="with_tierly")
-    treatment["routing_decision"].update(route="auto", worker_selected=True,
-                                          worker_model="active/worker", effort="low")
-    treatment["actual_dispatch"].update(worker_ran=True, worker_model="active/worker",
-                                        effort="low", status="ok")
+    record_worker_run(treatment)
+    worker_usage = treatment["worker_usage"]
+    treatment["worker_usage"] = None
     records = [paired_record("T03"), treatment]
     assert any("unknown" in reason for reason in pb.validate_records(records, ENTRIES))
-    treatment["worker_usage"] = dict.fromkeys(pb.USAGE_KEYS, 10)
+    treatment["worker_usage"] = worker_usage
     assert pb.validate_records(records, ENTRIES) == []
     assert "| T03 | with_tierly | 1 | 1/1 | 1 | 1.0000 | 0 | 1 |" in pb.summarize_records(records)
     treatment["actual_dispatch"]["worker_model"] = "active/other"
     assert any("differs from the selected model" in reason
                for reason in pb.validate_records(records, ENTRIES))
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "denied"])
+def test_predispatch_failure_keeps_selection_separate(status: str) -> None:
+    treatment = paired_record("T03", position=2, variant="with_tierly", failure=status, passed=False)
+    treatment["routing_decision"].update(route="manual", worker_selected=True,
+                                         worker_model="active/worker", effort="low")
+    treatment["actual_dispatch"]["status"] = status
+    records = [paired_record("T03"), treatment]
+    assert pb.validate_records(records, ENTRIES) == []
+    assert "| T03 | with_tierly | 1 | 0/1 | 1 | 1.0000 | 0 | 0 |" in pb.summarize_records(records)
+    treatment["actual_dispatch"]["worker_model"] = "active/worker"
+    assert any("require dispatch" in reason for reason in pb.validate_records(records, ENTRIES))
 
 
 def test_rejects_wrong_order_and_control_drift() -> None:
@@ -202,14 +222,24 @@ def test_rejects_missing_fields() -> None:
     assert any("missing keys" in error for error in pb.validate_records([record], ENTRIES))
 
 
-@pytest.mark.parametrize("incomplete", ["missing tasks", "unfinished", "empty", "unknown cost", None])
-def test_cli_requires_complete_known_cost_pairs(
+@pytest.mark.parametrize("incomplete", [
+    "missing tasks", "unfinished", "empty", "unknown cost", "delegation missing", "tiny delegated", None,
+])
+def test_cli_requires_complete_matched_evidence(
     incomplete: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
     path = tmp_path / "records.jsonl"
     rows = [paired_record(row["task"], row["pair"], row["position"], row["variant"],
                           cost=1.0 if row["variant"] == "without_tierly" else 0.5)
             for row in pb.build_schedule(ENTRIES, 3)]
+    for row in rows:
+        if row["variant"] != "with_tierly":
+            continue
+        if row["task"] != "T04" and not (incomplete == "delegation missing"
+                                         and row["task"] == "T03" and row["pair"] == 2):
+            record_worker_run(row)
+        if incomplete == "tiny delegated" and row["task"] == "T04":
+            record_worker_run(row)
     if incomplete == "missing tasks":
         rows = rows[:2]
     elif incomplete == "unfinished":
@@ -222,6 +252,9 @@ def test_cli_requires_complete_known_cost_pairs(
     assert pb.main(["--records", str(path)]) == (3 if incomplete else 0)
     out = capsys.readouterr().out
     assert ("Inconclusive" in out) == bool(incomplete)
+    if incomplete in ("delegation missing", "tiny delegated"):
+        task = "T03" if incomplete == "delegation missing" else "T04"
+        assert f"worker dispatch differs from the frozen plan for {task}." in out
     if not incomplete:
         assert "| T04 | without_tierly | 3 | 3/3 | 3 | 1.0000 | 0 | 0 |" in out
-        assert "| T09 | with_tierly | 3 | 3/3 | 3 | 0.5000 | 0 | 0 |" in out
+        assert "| T09 | with_tierly | 3 | 3/3 | 3 | 0.5000 | 0 | 3 |" in out

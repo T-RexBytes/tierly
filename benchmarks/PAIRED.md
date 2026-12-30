@@ -90,8 +90,10 @@ both sides and are reported per task. If any run cost is unknown, the comparison
 
 The record template is printed by `python benchmarks/paired_benchmark.py --dry-run`, including
 the empty shapes for `routing_decision`, `actual_dispatch`, and both usage objects. For a
-worker that did not run, leave `routing_decision.worker_selected` as the decision record and
-set `actual_dispatch.worker_ran` to `false`; do not infer one from the other.
+worker that did not run, preserve the routing decision but set `actual_dispatch.worker_ran`
+to `false` and leave actual model, effort, and worker usage null. Use `not_dispatched` when
+no call was attempted, or the observed status for a failure, cancellation, or denial before
+dispatch. Do not guess whether it ran if host evidence is missing.
 
 ## Collecting and checking results
 
@@ -111,14 +113,17 @@ set `actual_dispatch.worker_ran` to `false`; do not infer one from the other.
 
    Validation checks the frozen prompts and task IDs, alternating pair order, equal controls,
    and consistency of run outcomes. Exit 1 means invalid records; exit 2 means the file or
-   arguments could not be read; exit 3 means incomplete coverage or unknown costs. Exit 0 is
-   not a release verdict; apply the checks below. Record which rates and date you used. If the
-   host total already includes the worker, do not add that worker cost again.
+   arguments could not be read; exit 3 means incomplete coverage, unknown costs, or a deviation
+   from the expected dispatch pattern. Exit 0 is not a release verdict; apply the checks below.
+   Record which rates and date you used. If the host total already includes the worker,
+   do not add that worker cost again.
 
 ## Gate and limits
 
-Verify that tiny tasks skip delegation and the intended delegation tasks show real worker
-calls. Compare pass rates per task and look for critical regressions. For T03, read both
+T04 must skip delegation. Each T03 and T09 treatment must show a real worker call, not
+just a selection or fallback; failed calls still count in costs and quality grading. Confirm
+scoped worker execution separately using host evidence. Compare pass rates per task and look
+for critical regressions. For T03, read both
 outputs against the source to confirm that each module's role and dependencies are accurate;
 the automatic check only screens for structural errors and obvious false claims.
 

@@ -874,13 +874,13 @@ def test_format_report_failure_and_cancelled_usage_unknown_and_no_retry(
         effort="low",
     )
     assert decision["route"] == "manual"
-    failed = route.format_report(decision, status="failed")
+    failed = route.format_report(decision, status="failed", worker_ran=True)
     assert failed == {
         "route": "manual",
         "worker_selected": True,
         "worker_ran": True,
-        "worker_model": SMALL,
-        "effort": "low",
+        "worker_model": None,
+        "effort": None,
         "status": "failed",
         "fallback_reason": None,
         "usage": "unknown",
@@ -888,7 +888,7 @@ def test_format_report_failure_and_cancelled_usage_unknown_and_no_retry(
     }
     usage = {"input_tokens": 10, "output_tokens": 5}
     cancelled = route.format_report(
-        decision, status="cancelled", usage=usage, worker_model="prov-a/override",
+        decision, status="cancelled", worker_ran=True, usage=usage, worker_model="prov-a/override",
         effort="medium",
     )
     assert cancelled == {
@@ -913,26 +913,47 @@ def test_format_report_failure_and_cancelled_usage_unknown_and_no_retry(
         "config_path": "unused",
         "config_status": "absent",
     }
-    not_run = route.format_report(fallback_decision, status="not_delegated")
+    not_run = route.format_report(fallback_decision, status="not_dispatched", worker_ran=False)
     assert not_run == {
         "route": "fallback",
         "worker_selected": False,
         "worker_ran": False,
         "worker_model": None,
         "effort": None,
-        "status": "not_delegated",
+        "status": "not_dispatched",
         "fallback_reason": "pricing_unavailable",
         "usage": "unknown",
         "retry": False,
     }
-    for status in ("ok", "failed", "cancelled", "denied"):
-        ran = route.format_report(decision, status=status)
-        assert ran["worker_selected"] is True
-        assert ran["worker_ran"] is True
-    for status in ("not_delegated", "skipped", ""):
-        did_not_run = route.format_report(decision, status=status)
-        assert did_not_run["worker_selected"] is True
-        assert did_not_run["worker_ran"] is False
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "denied"])
+def test_unsuccessful_status_does_not_prove_dispatch(status: str, tmp_path: Path) -> None:
+    decision = route.resolve_route(ACTIVE, config_file=tmp_path / "config.json", worker_model=SMALL)
+    before = route.format_report(decision, status=status, worker_ran=False)
+    assert before["worker_selected"] is True and before["worker_ran"] is False
+    assert before["worker_model"] is None and before["effort"] is None
+    after = route.format_report(decision, status=status, worker_ran=True, worker_model=SMALL)
+    assert after["worker_ran"] is True and after["worker_model"] == SMALL
+
+
+@pytest.mark.parametrize(("status", "ran", "reason"), [
+    ("ok", False, "contradicts"),
+    ("not_dispatched", True, "contradicts"),
+    ("denied", None, "confirmed"),
+    ("unknown", False, "invalid worker status"),
+])
+def test_report_rejects_inconsistent_or_missing_dispatch(
+    status: str, ran: bool | None, reason: str,
+) -> None:
+    with pytest.raises(ValueError, match=reason):
+        route.format_report({}, status=status, worker_ran=ran)
+
+
+@pytest.mark.parametrize("details", [{"worker_model": SMALL}, {"effort": "low"}, {"usage": {}}])
+def test_report_rejects_actual_details_for_a_worker_that_did_not_run(details: dict) -> None:
+    with pytest.raises(ValueError, match="require dispatch"):
+        route.format_report({}, status="denied", worker_ran=False, **details)
 
 
 def test_skill_and_reference_document_s3_routing_basics() -> None:

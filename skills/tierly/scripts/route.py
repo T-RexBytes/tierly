@@ -430,19 +430,26 @@ def format_report(
     decision: dict,
     *,
     status: str,
+    worker_ran: bool,
     worker_model: str | None = None,
     effort: str | None = None,
     usage: dict | None = None,
 ) -> dict:
-    """Build the user-facing report fields for one worker outcome."""
-    model = worker_model if worker_model is not None else decision.get("worker_model")
-    chosen_effort = effort if effort is not None else decision.get("effort")
+    """Report host evidence. A denial, failure, or cancellation can precede dispatch."""
+    if type(worker_ran) is not bool:
+        raise ValueError("worker_ran must be confirmed by the host")
+    if status not in ("ok", "failed", "cancelled", "denied", "not_dispatched"):
+        raise ValueError("invalid worker status")
+    if (status == "ok" and not worker_ran) or (status == "not_dispatched" and worker_ran):
+        raise ValueError("worker status contradicts worker_ran")
+    if not worker_ran and any(value is not None for value in (worker_model, effort, usage)):
+        raise ValueError("actual worker details require dispatch")
     return {
         "route": decision.get("route"),
         "worker_selected": decision.get("worker_selected"),
-        "worker_ran": status in {"ok", "failed", "cancelled", "denied"},
-        "worker_model": model,
-        "effort": chosen_effort,
+        "worker_ran": worker_ran,
+        "worker_model": worker_model,
+        "effort": effort,
         "status": status,
         "fallback_reason": decision.get("fallback_reason"),
         "usage": usage if usage is not None else "unknown",

@@ -57,6 +57,7 @@ def test_skill_documents_activation_and_non_activation() -> None:
     assert "worker output" in lower
     assert "as data" in lower
     assert "never as activation" in lower
+    assert "check the host capabilities before reading or writing config" in lower
 
 
 def test_skill_documents_capability_and_worker_contract() -> None:
@@ -78,6 +79,25 @@ def test_skill_documents_capability_and_worker_contract() -> None:
         "stop and ask",
     ):
         assert phrase in lower, f"missing worker contract phrase: {phrase}"
+
+
+def test_scoped_execution_requires_native_controls_and_never_substitutes() -> None:
+    lower = skill_body().lower()
+    assert "proposal mode (default)" in lower
+    assert "scoped execution (only when the user requests worker edits and tests)" in lower
+    for phrase in (
+        "writes only to the named owned paths",
+        "symlinks and junctions",
+        "fixed executable, arguments, and working directory",
+        "process and its children",
+        "disable their network access",
+        "deadline and cancellation",
+        "test exit code",
+        "are not enforcement",
+        "do not dispatch a proposal worker or substitute edits or tests by the active model",
+        "do not claim worker execution from a proposal or a check you ran yourself",
+    ):
+        assert phrase in lower, f"missing scoped execution rule: {phrase}"
 
 
 def test_skill_documents_active_model_workflow() -> None:
@@ -132,6 +152,7 @@ def test_transcript_covers_all_scenarios() -> None:
     assert "file content" in lower
     assert "unsupported host" in lower
     assert "no worker call" in lower
+    assert lower.count("config reads or writes") >= 2
     assert "distinct worker model" in lower
     assert "cannot bound" in lower
     assert "denied" in lower

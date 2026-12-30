@@ -99,6 +99,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path("skills/tierly/scripts").resolve()))
 import route
 
+# Call only after explicit activation and the host capability check.
 decision = route.resolve_route(
     active_model="provider/orchestrator-model",
     config_file=Path.home() / ".tierly" / "config.json",
@@ -120,9 +121,8 @@ decision = route.resolve_route(
     expected_output_tokens=2000,
 )
 
-# Record the outcome only after the host's native single-call worker facility
-# returns. Use `status="not_delegated"` when no worker was called.
-report = route.format_report(decision, status="ok", usage=host_usage)
+# Example: the host rejected the call before any worker ran.
+report = route.format_report(decision, status="denied", worker_ran=False)
 ```
 
 `resolve_route` is selection only: it reads config, decides a route, and may
@@ -136,11 +136,14 @@ recorded after it returns through `format_report` or the host result.
 
 `resolve_route` returns `route`, `worker_selected`, `worker_ran`,
 `worker_model`, `effort`, `fallback_reason`, `config_path`, and `config_status`.
-`format_report` adds the host outcome: `status`, `worker_ran` (true only for
-`ok`, `failed`, `cancelled`, or `denied`), and `usage`. Report the actual route,
-worker model, effort, status, fallback reason, and available usage. Missing
-usage is reported as `"unknown"`, never zero. Do not present a worker-only cost
-estimate as total savings.
+`format_report` requires the host-confirmed `worker_ran` boolean and `status`.
+Use `not_dispatched` when no call was attempted. A `failed`, `cancelled`, or
+`denied` result can occur before or after a worker starts, so its status alone
+cannot establish dispatch. If the host cannot confirm dispatch, report it as
+unknown instead of calling `format_report`. Pass only the actual model, effort,
+and usage reported by the host, when known; the helper does not fill these in
+from the selection. Missing usage is `"unknown"`, not zero. Do not present a
+worker-only cost estimate as total savings.
 
 ## Executable reference
 
