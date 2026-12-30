@@ -49,8 +49,9 @@ execution. Windows and Ubuntu CI run offline checks, not hosted model turns.
 
 `~/.tierly/config.json` is optional. You can pin the orchestrator and worker or keep the
 orchestrator on `active` and choose the worker automatically. Auto selection requires a
-permitted host catalog, a supported effort, and known pricing; pricing alone cannot establish
-capability. Routing never writes settings or overrides a conflicting pin. See the
+permitted host catalog, trusted task eligibility at the supported effort, and known pricing.
+The optional Windows host uses explicit pins; it does not infer eligibility from model names
+or prices. Routing never writes settings or overrides a conflicting pin. See the
 [config and routing reference](skills/tierly/references/config-and-routing.md) for the schema,
 precedence, and fallbacks.
 

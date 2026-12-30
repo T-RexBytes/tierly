@@ -149,9 +149,11 @@ def _supports_effort(entry: dict, effort: str) -> bool:
 def _rate(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or value <= 0:
+    try:
+        rate = float(value)
+    except OverflowError:
         return None
-    return float(value)
+    return rate if math.isfinite(rate) and rate > 0 else None
 
 
 def _price(entry: dict) -> tuple[float, float] | None:
@@ -164,9 +166,13 @@ def _price(entry: dict) -> tuple[float, float] | None:
 
 def _expected_cost(
     rates: tuple[float, float], input_tokens: int, output_tokens: int
-) -> float:
+) -> float | None:
     input_rate, output_rate = rates
-    return input_tokens / 1_000_000 * input_rate + output_tokens / 1_000_000 * output_rate
+    try:
+        cost = input_tokens / 1_000_000 * input_rate + output_tokens / 1_000_000 * output_rate
+    except OverflowError:
+        return None
+    return cost if math.isfinite(cost) else None
 
 
 def _validate_catalog_worker(
@@ -351,33 +357,29 @@ def resolve_route(
     if not effort_candidates:
         return _fallback("unsupported_effort", path_str, config_status)
 
-    priced: list[tuple[dict, tuple[float, float]]] = []
-    for entry in effort_candidates:
+    eligible = [entry for entry in effort_candidates if entry.get("task_eligible") is True]
+    if not eligible:
+        return _fallback("worker_task_eligibility_unavailable", path_str, config_status)
+
+    active_cost = _expected_cost(active_price, expected_input_tokens, expected_output_tokens)
+    priced: list[tuple[float, str]] = []
+    for entry in eligible:
         price = _price(entry)
         if price is not None:
-            priced.append((entry, price))
-    if not priced:
+            cost = _expected_cost(price, expected_input_tokens, expected_output_tokens)
+            if cost is not None:
+                priced.append((cost, entry["id"]))
+    if active_cost is None or not priced:
         return _fallback("pricing_unavailable", path_str, config_status)
 
-    active_cost = _expected_cost(
-        active_price, expected_input_tokens, expected_output_tokens
-    )
-
-    def _best_cost(price: tuple[float, float]) -> float:
-        return _expected_cost(price, expected_input_tokens, expected_output_tokens)
-
-    best_entry, best_price = min(
-        priced,
-        key=lambda item: (_best_cost(item[1]), item[0]["id"]),
-    )
-    best_cost = _best_cost(best_price)
+    best_cost, best_id = min(priced)
     if best_cost >= active_cost:
         return _fallback("no_cheaper_worker", path_str, config_status)
 
     return _result(
         route="auto",
         worker_selected=True,
-        worker_model=best_entry["id"],
+        worker_model=best_id,
         effort=effort,
         fallback_reason=None,
         config_path_str=path_str,

@@ -36,8 +36,8 @@ the file is `.tierly/config.json` relative to home. Keep it free of secrets.
   writes; a one-run manual route may still proceed for that run, keeps
   `config_status: "invalid"`, and never writes the file.
 - In `auto` mode, Tierly uses the host catalog to pick a distinct model on the
-  active provider with the lowest known expected cost for the expected
-  workload. Cross-provider models are ignored unless the user explicitly
+  active provider with the lowest known expected cost among workers qualified
+  for the task. Cross-provider models are ignored unless the user explicitly
   selects one. The choice lasts for that invocation only. Legacy `worker.model`
   values in `auto` mode are ignored. The router never creates or updates this
   file. To save preferences, create or edit it separately from a task run.
@@ -54,7 +54,8 @@ The host catalog is a list of objects shaped like:
   "output_usd_per_million": 1.0,
   "efforts": ["low", "medium"],
   "available": true,
-  "permitted": true
+  "permitted": true,
+  "task_eligible": true
 }
 ```
 
@@ -65,7 +66,15 @@ never treated as true. The one exception is an explicit host guarantee: pass
 supplied to available and permitted models, in which case those flags are not
 required. Explicit denials and non-boolean flags still block the entry. Both
 input and output prices must be finite positive numbers. Missing, null, zero,
-negative, or non-numeric rates are unknown, not free.
+negative, non-numeric, or unrepresentable rates are unknown, not free.
+
+Automatic worker selection also requires `task_eligible: true`, based on trusted
+host evidence or a caller-supplied set of models already verified for this task
+and effort. Do not derive it from a model name, price, default status, or an
+availability flag. `catalog_filtered=True` is not a task-eligibility guarantee.
+If eligibility is unknown, use an explicit worker selection or stay on the active
+model when permitted. Manual and pinned routes still require the host to confirm
+that the requested workflow is supported before dispatch.
 
 ## Effort and routing limits
 
@@ -85,7 +94,8 @@ negative, or non-numeric rates are unknown, not free.
 `invalid_config`, `orchestrator_pin_mismatch`, `worker_pin_conflict`,
 `missing_worker_model`, `same_model_worker`, `worker_unavailable`,
 `unsupported_effort`, `model_discovery_unavailable`, `workload_unknown`,
-`active_model_unavailable`, `pricing_unavailable`, `no_cheaper_worker`.
+`active_model_unavailable`, `worker_task_eligibility_unavailable`,
+`pricing_unavailable`, `no_cheaper_worker`.
 
 ## Calling the routing helper
 
