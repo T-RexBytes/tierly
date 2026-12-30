@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import tempfile
 from pathlib import Path
 
 CONFIG_RELATIVE = Path(".tierly") / "config.json"
@@ -171,26 +169,6 @@ def _expected_cost(
     return input_tokens / 1_000_000 * input_rate + output_tokens / 1_000_000 * output_rate
 
 
-def _atomic_write(path: Path, config: dict) -> None:
-    payload = json.dumps(config, indent=2) + "\n"
-    parent = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".config.", suffix=".tmp", dir=str(parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            tmp_path.unlink()
-        except OSError:
-            pass
-        raise
-
-
 def _validate_catalog_worker(
     catalog: list[dict] | None,
     model_id: str,
@@ -221,7 +199,7 @@ def resolve_route(
     expected_input_tokens: int | None = None,
     expected_output_tokens: int | None = None,
 ) -> dict:
-    """Choose the worker route for one invocation and save auto selections.
+    """Choose the worker route for one invocation without modifying config.
 
     The result has the keys ``route``, ``worker_selected``, ``worker_ran``,
     ``worker_model``, ``effort``, ``fallback_reason``, ``config_path``, and
@@ -396,29 +374,10 @@ def resolve_route(
     if best_cost >= active_cost:
         return _fallback("no_cheaper_worker", path_str, config_status)
 
-    selected = best_entry["id"]
-    existing_model = config["worker"]["model"] if loaded["status"] == "valid" else None
-    need_write = loaded["status"] != "valid" or existing_model != selected
-    if need_write:
-        if loaded["status"] == "valid":
-            new_config = {
-                "schema_version": SCHEMA_VERSION,
-                "orchestrator": config["orchestrator"],
-                "worker": {"mode": "auto", "model": selected},
-            }
-        else:
-            new_config = default_config()
-            new_config["worker"]["model"] = selected
-        try:
-            _atomic_write(path, new_config)
-        except OSError:
-            return _fallback("config_write_blocked", path_str, "blocked")
-        config_status = "saved"
-
     return _result(
         route="auto",
         worker_selected=True,
-        worker_model=selected,
+        worker_model=best_entry["id"],
         effort=effort,
         fallback_reason=None,
         config_path_str=path_str,

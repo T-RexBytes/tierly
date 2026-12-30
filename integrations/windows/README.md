@@ -6,31 +6,54 @@ are needed. Use an existing ChatGPT subscription session on a Windows device tha
 MXC. No API key fallback, host setting edits, install hook, or sandbox fallback.
 
 Use a **disposable copy** of a workspace. This first version supports one existing UTF-8
-file (8,000 bytes max) and a separate, trusted Python check file. Use standard Python modules
+file and a separate, trusted Python check file (8,000 bytes each, both UTF-8). Use standard Python modules
 and open or import the owned file by its explicit path. Directory listing and third-party
 packages are not available. Do not point it at confidential data or an active
 worktree. Review the literal request, file, check, and model pins before passing them to this
 host. The worker cannot choose paths, supply a command, or change the check. The check runs
 with the two files read-only and without network access under the native MXC policy.
 
-1. Copy `skills/tierly/` into `<workspace>/.agents/skills/tierly/`. Leave the script in this
-   checkout. Prepare `<workspace>/store.py` and a trusted `<workspace>/check_store.py`.
-2. Invoke the separate host with the user's opt-in request and both model IDs:
+## Try it from PowerShell
+
+Run from the repository root (clone or extract the full source archive; a skill-only ZIP
+does not include the Windows host).
+
+1. Copy the example and install the matching skill into a fresh disposable workspace:
 
    ```powershell
-   python integrations/windows/run.py --workspace D:/work/projects/tierly-check `
-     --owned store.py --check check_store.py --master <master-model> --worker <worker-model> `
-     'Use Tierly: Refactor Store lookup, preserving its behavior. Have the worker edit and test it.'
+   $workspace = Join-Path ([IO.Path]::GetTempPath()) ("tierly-" + [guid]::NewGuid())
+   $skills = Join-Path $workspace '.agents\skills'
+   New-Item -ItemType Directory -Path $skills -Force | Out-Null
+   Copy-Item integrations/windows/example/*.py $workspace
+   Copy-Item skills/tierly (Join-Path $skills 'tierly') -Recurse
+   $scope = @('--workspace', $workspace, '--owned', 'labels.py', '--check', 'check_labels.py')
+   python integrations/windows/run.py @scope --preflight
+   ```
+
+   Expect `"preflight": "passed"` and `"dispatched": false`. This verifies the two native
+   file permission profiles without starting a model, running the example checker, or modifying either file.
+2. Invoke the host with the opt-in request and explicit pins:
+
+   ```powershell
+   $master = Read-Host 'Master model ID'
+   $worker = Read-Host 'Distinct worker model ID'
+   python integrations/windows/run.py @scope --master $master --worker $worker `
+     'Use Tierly: Make label_key strip surrounding whitespace before lowercasing. Have the worker edit labels.py and run the approved check.'
    ```
 
    Replace the model placeholders with distinct IDs from your account. The host attaches the
    installed skill to the master turn and exposes one bounded delegation action. The master
    plans and reviews; the worker gets only the approved file, brief, and two scoped actions.
-   Native events and the check's exit code are returned as JSON. A request without the literal
+   Native events and the check's exit code are returned as JSON. Replacement bytes go
+   through bounded stdin, not process arguments. A request without the literal
    `Use Tierly: ` prefix exits before loading config or starting the host; handle that ordinary
-   request in your usual chat. The bridge checks subscription headroom before dispatch.
-3. Review the disposable workspace's diff and JSON evidence. Failed or interrupted runs can
-   leave a partial edit. Nothing is automatically copied back, committed, or retried.
+   request in your usual chat with its existing permissions. The bridge checks subscription
+   headroom before dispatch.
+3. On success, look for `edit_owned` and `run_check`, each with `exit_code: 0`. Read
+   `$workspace\labels.py` and compare it with the original example. Failed or interrupted runs can
+   leave a partial edit. Cancellation request, acknowledgment, and terminal status are separate
+   evidence. Without a terminal status, remote cancellation is unconfirmed. Nothing is
+   automatically copied back, committed, or retried.
 
 This is one opt-in Windows path, not support for the ordinary Codex subagent CLI, other hosts,
 or other operating systems. This gate does not measure savings. The frozen cost benchmark
