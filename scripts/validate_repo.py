@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from stat import S_ISLNK
+from zipfile import BadZipFile, ZipFile
+from zlib import error as ZipDataError
 
 import yaml
 
@@ -54,11 +57,37 @@ def validate(root: Path) -> list[str]:
     return errors
 
 
+def archive_error(root: Path, archive: Path) -> str | None:
+    files = {path.as_posix(): path for path in (*REQUIRED_FILES, SKILL)}
+    directories = {parent.as_posix() + "/" for path in files.values()
+                   for parent in path.parents if parent != Path(".")}
+    try:
+        with ZipFile(archive) as bundle:
+            entries = bundle.infolist()
+            names = {entry.filename for entry in entries}
+            if (len(names) != len(entries) or not files.keys() <= names
+                    or not names <= files.keys() | directories):
+                return "archive must contain exactly the skill files and license, with no duplicates"
+            for entry in entries:
+                if S_ISLNK(entry.external_attr >> 16):
+                    return f"archive contains a link: {entry.filename}"
+                if not entry.is_dir():
+                    expected = (root / files[entry.filename]).read_bytes()
+                    if entry.file_size != len(expected) or bundle.read(entry) != expected:
+                        return f"archive does not match source: {entry.filename}"
+    except (OSError, BadZipFile, RuntimeError, ZipDataError):
+        return "cannot read a valid skill ZIP"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--skill-archive", type=Path, help="also verify the release ZIP against the source tree")
     args = parser.parse_args(argv)
     errors = validate(args.root)
+    if not errors and args.skill_archive and (error := archive_error(args.root, args.skill_archive)):
+        errors.append(error)
     if errors:
         for error in errors:
             print(f"validate_repo: {error}")
