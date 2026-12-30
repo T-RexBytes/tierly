@@ -91,7 +91,7 @@ def test_config_path_is_home_relative(tmp_path: Path) -> None:
     assert not (tmp_path / ".tierly" / "config.json").exists()
 
 
-def test_absent_config_first_run_auto_saves_exact_schema(cfg: Path) -> None:
+def test_first_run_auto_does_not_create_config(cfg: Path) -> None:
     catalog = [active_entry(), model(SMALL, input_rate=0.5, output_rate=1.0)]
     decision = route.resolve_route(
         ACTIVE, config_file=cfg, effort="low", catalog=catalog, **WORKLOAD
@@ -104,21 +104,13 @@ def test_absent_config_first_run_auto_saves_exact_schema(cfg: Path) -> None:
         "effort": "low",
         "fallback_reason": None,
         "config_path": str(cfg),
-        "config_status": "saved",
+        "config_status": "absent",
     }
-    raw = cfg.read_bytes()
-    assert raw.endswith(b"\n")
-    expected = {
-        "schema_version": 1,
-        "orchestrator": "active",
-        "worker": {"mode": "auto", "model": SMALL},
-    }
-    assert json.loads(raw) == expected
-    assert raw.decode("utf-8") == json.dumps(expected, indent=2) + "\n"
+    assert not cfg.parent.exists()
 
 
-def test_stale_auto_selection_unavailable_is_replaced_as_auto(cfg: Path) -> None:
-    write_config(cfg, orchestrator=ACTIVE, mode="auto", model_id="prov-a/stale")
+def test_unavailable_saved_auto_selection_is_ignored(cfg: Path) -> None:
+    raw = write_config(cfg, orchestrator=ACTIVE, mode="auto", model_id="prov-a/stale")
     catalog = [
         active_entry(),
         model("prov-a/stale", available=False),
@@ -129,17 +121,12 @@ def test_stale_auto_selection_unavailable_is_replaced_as_auto(cfg: Path) -> None
     )
     assert decision["route"] == "auto"
     assert decision["worker_model"] == SMALL
-    assert decision["config_status"] == "saved"
-    saved = json.loads(cfg.read_text(encoding="utf-8"))
-    assert saved == {
-        "schema_version": 1,
-        "orchestrator": ACTIVE,
-        "worker": {"mode": "auto", "model": SMALL},
-    }
+    assert decision["config_status"] == "unchanged"
+    assert cfg.read_bytes() == raw
 
 
-def test_stale_auto_selection_more_expensive_is_replaced_as_auto(cfg: Path) -> None:
-    write_config(cfg, mode="auto", model_id="prov-a/costly")
+def test_expensive_saved_auto_selection_is_ignored(cfg: Path) -> None:
+    raw = write_config(cfg, mode="auto", model_id="prov-a/costly")
     catalog = [
         active_entry(),
         model("prov-a/costly", input_rate=2.0, output_rate=4.0),
@@ -150,9 +137,8 @@ def test_stale_auto_selection_more_expensive_is_replaced_as_auto(cfg: Path) -> N
     )
     assert decision["route"] == "auto"
     assert decision["worker_model"] == SMALL
-    assert decision["config_status"] == "saved"
-    saved = json.loads(cfg.read_text(encoding="utf-8"))
-    assert saved["worker"] == {"mode": "auto", "model": SMALL}
+    assert decision["config_status"] == "unchanged"
+    assert cfg.read_bytes() == raw
 
 
 def test_current_auto_selection_still_cheapest_leaves_bytes_unchanged(cfg: Path) -> None:
@@ -575,9 +561,8 @@ def test_catalog_filtered_host_guarantee_allows_missing_flags(cfg: Path) -> None
     assert decision["worker_selected"] is True
     assert decision["worker_ran"] is False
     assert decision["worker_model"] == SMALL
-    assert decision["config_status"] == "saved"
-    saved = json.loads(cfg.read_text(encoding="utf-8"))
-    assert saved["worker"] == {"mode": "auto", "model": SMALL}
+    assert decision["config_status"] == "absent"
+    assert not cfg.exists()
 
     manual_cfg = cfg.parent / "manual" / "config.json"
     manual = route.resolve_route(
@@ -679,7 +664,8 @@ def test_placeholder_zero_candidate_ignored_when_real_cheaper_exists(cfg: Path) 
     )
     assert decision["route"] == "auto"
     assert decision["worker_model"] == SMALL
-    assert decision["config_status"] == "saved"
+    assert decision["config_status"] == "absent"
+    assert not cfg.exists()
 
 
 def test_equal_or_more_expensive_auto_worker_is_not_selected(cfg: Path) -> None:
@@ -748,7 +734,8 @@ def test_other_provider_cheaper_model_ignored(cfg: Path) -> None:
     )
     assert decision["route"] == "auto"
     assert decision["worker_model"] == SMALL
-    assert decision["config_status"] == "saved"
+    assert decision["config_status"] == "absent"
+    assert not cfg.exists()
 
     only_cross_cfg = cfg.parent / "only-cross" / "config.json"
     decision = route.resolve_route(
@@ -761,56 +748,27 @@ def test_other_provider_cheaper_model_ignored(cfg: Path) -> None:
     assert not only_cross_cfg.exists()
 
 
-def test_blocked_write_reports_fallback_and_leaves_no_partial_file(
-    cfg: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    blocker = tmp_path / "blocker"
-    blocker.write_text("keep", encoding="utf-8")
-    denied = route.resolve_route(
-        ACTIVE,
-        config_file=blocker / "config.json",
-        effort="low",
-        catalog=[active_entry(), model(SMALL)],
-        **WORKLOAD,
-    )
-    assert denied["route"] == "fallback"
-    assert denied["fallback_reason"] == "config_write_blocked"
-    assert denied["config_status"] == "blocked"
-    assert denied["worker_selected"] is False
-    assert denied["worker_model"] is None
-    assert denied["effort"] is None
-    assert blocker.read_text(encoding="utf-8") == "keep"
+@pytest.mark.parametrize("first_run", [True, False])
+def test_auto_route_never_overwrites_concurrent_pins(cfg, monkeypatch, first_run):
+    if not first_run:
+        write_config(cfg, model_id="prov-a/stale")
+    original = route.load_config
 
-    existing = write_config(cfg, mode="auto", model_id="prov-a/costly")
+    def read_then_pin(path):
+        snapshot = original(path)
+        write_config(cfg, orchestrator=ACTIVE, mode="pinned", model_id="prov-a/user-pin")
+        return snapshot
 
-    def boom(src: object, dst: object) -> None:
-        raise OSError("denied")
+    with monkeypatch.context() as mp:
+        mp.setattr(route, "load_config", read_then_pin)
+        decision = route.resolve_route(ACTIVE, config_file=cfg,
+                                       catalog=[active_entry(), model(SMALL)], **WORKLOAD)
+        assert decision["worker_model"] == SMALL
 
-    monkeypatch.setattr(route.os, "replace", boom)
-    catalog = [
-        active_entry(),
-        model("prov-a/costly", input_rate=2.0, output_rate=4.0),
-        model(SMALL, input_rate=0.5, output_rate=1.0),
-    ]
-    blocked = route.resolve_route(
-        ACTIVE, config_file=cfg, effort="low", catalog=catalog, **WORKLOAD
-    )
-    assert blocked["route"] == "fallback"
-    assert blocked["fallback_reason"] == "config_write_blocked"
-    assert blocked["config_status"] == "blocked"
-    assert blocked["worker_selected"] is False
-    assert cfg.read_bytes() == existing
-    assert [p.name for p in cfg.parent.iterdir()] == ["config.json"]
-
-    fresh = cfg.parent.parent / "fresh" / ".tierly" / "config.json"
-    blocked_fresh = route.resolve_route(
-        ACTIVE, config_file=fresh, effort="low", catalog=catalog, **WORKLOAD
-    )
-    assert blocked_fresh["fallback_reason"] == "config_write_blocked"
-    assert blocked_fresh["config_status"] == "blocked"
-    assert not fresh.exists()
-    if fresh.parent.exists():
-        assert list(fresh.parent.iterdir()) == []
+    saved = route.load_config(cfg)["config"]
+    assert saved["orchestrator"] == ACTIVE
+    assert saved["worker"] == {"mode": "pinned", "model": "prov-a/user-pin"}
+    assert route.resolve_route(ACTIVE, config_file=cfg)["worker_model"] == "prov-a/user-pin"
 
 
 @pytest.mark.parametrize(

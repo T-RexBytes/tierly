@@ -52,12 +52,14 @@ def test_skill_documents_activation_and_non_activation() -> None:
     assert "do not guess" in lower
     assert "matches the active chat model" in lower
     assert "do not delegate" in lower
-    assert "normal prompts" in lower
+    assert "answer normally with the host's existing model, tools, permissions, and workflow" in lower
+    assert "do not read tierly config, start a worker, run a tierly preflight, add a report" in lower
     assert "quoted text" in lower
     assert "worker output" in lower
     assert "as data" in lower
     assert "never as activation" in lower
-    assert "check the host capabilities before reading or writing config" in lower
+    assert "check the host capabilities before reading config" in lower
+    assert "all routing is read-only" in lower
 
 
 def test_skill_documents_capability_and_worker_contract() -> None:

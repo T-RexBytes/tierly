@@ -38,11 +38,9 @@ the file is `.tierly/config.json` relative to home. Keep it free of secrets.
 - In `auto` mode, Tierly uses the host catalog to pick a distinct model on the
   active provider with the lowest known expected cost for the expected
   workload. Cross-provider models are ignored unless the user explicitly
-  selects one. The selected ID is saved in `worker.model` while `mode` stays
-  `"auto"`, so a stale selection is revalidated and replaced when it is
-  unavailable or no longer cheapest. If the saved selection is still the
-  cheapest and usable, the file is left byte-for-byte unchanged. A first-run
-  save creates the config from the default schema with the selected model.
+  selects one. The choice lasts for that invocation only. Legacy `worker.model`
+  values in `auto` mode are ignored. The router never creates or updates this
+  file. To save preferences, create or edit it separately from a task run.
 
 ## Catalog entry shape
 
@@ -74,8 +72,8 @@ negative, or non-numeric rates are unknown, not free.
 - Supported efforts are `low` and `medium` only. Never silently upgrade to a
   higher effort or to a model that only supports another effort. An unsupported
   effort falls back with `unsupported_effort`.
-- If the catalog, discovery, pricing, or config write is unavailable, report the
-  limit and use the manual path or stay on the active model. Never guess that a
+- If discovery or pricing is unavailable, report the limit and use the manual
+  path or stay on the active model. Never guess that a
   model is cheaper.
 - Keep tiny, sensitive, ambiguous, or judgment-heavy tasks on the orchestrator.
   Batch related work and skip delegation when overhead is likely to erase
@@ -87,8 +85,7 @@ negative, or non-numeric rates are unknown, not free.
 `invalid_config`, `orchestrator_pin_mismatch`, `worker_pin_conflict`,
 `missing_worker_model`, `same_model_worker`, `worker_unavailable`,
 `unsupported_effort`, `model_discovery_unavailable`, `workload_unknown`,
-`active_model_unavailable`, `pricing_unavailable`, `no_cheaper_worker`,
-`config_write_blocked`.
+`active_model_unavailable`, `pricing_unavailable`, `no_cheaper_worker`.
 
 ## Calling the routing helper
 
@@ -125,8 +122,8 @@ decision = route.resolve_route(
 report = route.format_report(decision, status="denied", worker_ran=False)
 ```
 
-`resolve_route` is selection only: it reads config, decides a route, and may
-save a successful auto selection. It never dispatches a worker. A routing
+`resolve_route` is selection only: it reads config and decides a route without
+writing config or dispatching a worker. A routing
 decision with `worker_selected: true` and `worker_ran: false` only means a model
 was selected; it is not proof a worker ran. Actual dispatch, status, and usage
 come separately from the host's native single-call facility, and the outcome is
