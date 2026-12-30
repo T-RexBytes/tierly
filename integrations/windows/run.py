@@ -75,19 +75,27 @@ def tool(name, description, field=None):
                             "additionalProperties": False}}
 
 
-def profile(name, owned, check, write=False):
-    paths = {":root": "deny", ":minimal": "read", Path(sys.base_prefix).as_posix(): "read",
-             owned.as_posix(): "write" if write else "read", check.as_posix(): "read"}
+def native_profile(name, grants):
+    paths = {":root": "deny", ":minimal": "read", Path(sys.base_prefix).as_posix(): "read"}
+    paths.update({path.as_posix(): access for path, access in grants.items()})
     items = ", ".join(f"{json.dumps(key)}={json.dumps(value)}" for key, value in paths.items())
     return ["-c", "permissions." + name + ".filesystem={" + items + "}",
             "-c", "permissions." + name + ".network.enabled=false"]
 
 
 class Host:
-    def __init__(self, exe, root, owned, check):
+    def __init__(self, exe, root, owned=None, check=None, *, profiles=None, control_home=None, temp=None):
         self.events = deque()
         self.inbox = queue.Queue()
         self.seq = 0
+        if profiles is None:
+            profiles = [*native_profile("tierly-edit", {owned: "write", check: "read"}),
+                        *native_profile("tierly-check", {owned: "read", check: "read"})]
+        env = {k: v for k, v in os.environ.items() if k.upper() in ENV_KEYS}
+        if control_home is not None:
+            env["CODEX_HOME"] = str(control_home)
+        if temp is not None:
+            env.update(TEMP=str(temp), TMP=str(temp))
         # The provider process uses existing subscription auth. No secret environment variables
         # are passed. MXC profiles deny the auth files to both action processes.
         self.process = subprocess.Popen(
@@ -95,9 +103,8 @@ class Host:
              "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
              "--disable", "multi_agent_v2", "-c", 'web_search="disabled"',
              "-c", 'windows.sandbox="mxc"', "-c", 'default_permissions="tierly-check"',
-             *profile("tierly-edit", owned, check, write=True),
-             *profile("tierly-check", owned, check)],
-            cwd=root, env={k: v for k, v in os.environ.items() if k.upper() in ENV_KEYS},
+             *profiles],
+            cwd=root, env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8",
         )
@@ -162,17 +169,9 @@ class Host:
             self.process.wait(timeout=5)
 
 
-class Actions:
-    def __init__(self, host, root, owned, check):
-        self.host, self.root, self.owned, self.check = host, root, owned, check
-        self.before = read_bounded(owned)
-        self.check_before = read_bounded(check)
-        if not self.before or not self.check_before:
-            raise ValueError("the owned file and check must be nonempty")
-        self.before.decode("utf-8")
-        self.check_before.decode("utf-8")
-        self.edit_attempted = self.tested = False
-        self.replacement = None
+class Commands:
+    def __init__(self, host, root):
+        self.host, self.root = host, root
         self.current = None
         self.events = []
 
@@ -206,6 +205,20 @@ class Actions:
         if self.current:
             self.host.ask("command/exec/terminate", {"processId": self.current}, deadline=time.monotonic() + 5)
             self.current = None
+
+
+class Actions(Commands):
+    def __init__(self, host, root, owned, check):
+        super().__init__(host, root)
+        self.owned, self.check = owned, check
+        self.before = read_bounded(owned)
+        self.check_before = read_bounded(check)
+        if not self.before or not self.check_before:
+            raise ValueError("the owned file and check must be nonempty")
+        self.before.decode("utf-8")
+        self.check_before.decode("utf-8")
+        self.edit_attempted = self.tested = False
+        self.replacement = None
 
     def current_owned(self):
         return read_bounded(approved_file(self.root, self.owned.relative_to(self.root)))
