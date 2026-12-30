@@ -78,9 +78,14 @@ def _entries_digest(entries: dict[str, str]) -> str:
     return prompt_hash(json.dumps(entries, sort_keys=True, separators=(",", ":")))
 
 
+def tree_entries(root: Path) -> dict[str, str]:
+    """Snapshot ordinary files and directories without traversing links."""
+    return _tree_entries(root, root)
+
+
 def tree_digest(root: Path) -> str:
     """Identify the exact fresh fixture, including additions and relative path changes."""
-    return _entries_digest(_tree_entries(root, root))
+    return _entries_digest(tree_entries(root))
 
 
 def grader_digest(check: Path, task: str) -> str:
@@ -88,10 +93,9 @@ def grader_digest(check: Path, task: str) -> str:
     root = check.parent
     if not stat.S_ISDIR(_plain_mode(root)):
         raise ValueError(f"grader directory is not an ordinary directory: {root}")
-    entries = {check.name: _file_digest(check)}
+    helper = root / "_inventory_check.py"
+    entries = {check.name: _file_digest(check), helper.name: _file_digest(helper)}
     if task in ("T04", "T09"):
-        helper = root / "_inventory_check.py"
-        entries[helper.name] = _file_digest(helper)
         hidden = root / "hidden"
         if not stat.S_ISDIR(_plain_mode(hidden)):
             raise ValueError(f"hidden grader inputs must be a directory: {hidden}")

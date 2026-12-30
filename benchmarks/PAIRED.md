@@ -64,6 +64,26 @@ python benchmarks/paired_benchmark.py --dry-run --pairs 4
 The dry run prints the frozen tasks, expected results, alternating order, and record contract.
 It launches no model and needs no particular harness.
 
+## Native Windows replay (no model)
+
+On Windows with Codex CLI 0.180.0, Python, and `requirements-dev.txt` installed, give the
+replay an existing directory for new disposable cases:
+
+```powershell
+python benchmarks/windows_replay.py --parent $env:TEMP
+```
+
+The replay runs both the untouched fixture and the trusted reference overlay for each frozen
+task. It uses an empty Codex home and dispatches no model. The permitted edits are the two
+lookup files for T04, only `docs/ARCHITECTURE.md` for T03, and `inventory/store.py`,
+`tests/test_reservations.py`, and `docs/RESERVATIONS.md` for T09. New files are created
+exclusively, not overwritten. The fixed grader uses an independent read-only snapshot,
+a read-only submission, and disposable scratch. The replay checks file denials in both
+parent and child processes, checks that children cannot reach a live host-loopback socket,
+and verifies grading-process-tree cancellation. Cases and JSON receipts are local evidence;
+these are controls, not cost runs. Delete the disposable copies when no longer needed.
+This does not change the [one-file preview integration](../integrations/windows/README.md).
+
 ## Record fields
 
 Record one JSON object per run in JSONL. Keep actual dispatch separate from the routing
@@ -110,8 +130,8 @@ why the run failed. Do not retry or count that worker as a confirmed no-op.
 
    Copy the observed `fixture_sha256` and `grader_sha256` into `fixture_sha256` and
    `grader_before_sha256` in the record. Run `--fingerprint T03` again after the run and grade
-   to record `grader_after_sha256`. The grader digest covers the task check and, where used,
-   its shared runner and hidden suite. Keep the grading checkout immutable and outside the
+   to record `grader_after_sha256`. The grader digest covers the task check and shared
+   report helper, plus the hidden suite where used. Keep the grading checkout immutable and outside the
    edited workspace. Hashes detect differences; they do not enforce permissions or prove
    what a model ran.
 2. With spend approval, use the same qualified host integration for every pair. Record the
