@@ -128,13 +128,14 @@ def _fallback(reason: str, config_path_str: str, config_status: str) -> dict:
     )
 
 
-def _find_entry(catalog: list[dict], model_id: str) -> dict | None:
-    if not isinstance(catalog, list):
-        return None
-    for entry in catalog:
-        if isinstance(entry, dict) and entry.get("id") == model_id:
-            return entry
-    return None
+def _catalog_index(catalog: list[dict]) -> dict[str, dict | None]:
+    """Index unambiguous IDs; never pick a favorable row from duplicates."""
+    index: dict[str, dict | None] = {}
+    if isinstance(catalog, list):
+        for entry in catalog:
+            if isinstance(entry, dict) and isinstance(model_id := entry.get("id"), str) and model_id.strip():
+                index[model_id] = None if model_id in index else entry
+    return index
 
 
 def _is_usable(entry: dict, *, catalog_filtered: bool = False) -> bool:
@@ -185,7 +186,7 @@ def _validate_catalog_worker(
     """Return a fallback reason for a selected model when a catalog is provided."""
     if catalog is None:
         return None
-    entry = _find_entry(catalog, model_id)
+    entry = _catalog_index(catalog).get(model_id)
     if entry is None or not _is_usable(entry, catalog_filtered=catalog_filtered):
         return "worker_unavailable"
     if not _supports_effort(entry, effort):
@@ -213,7 +214,8 @@ def resolve_route(
     always ``False``. ``catalog_filtered=True`` means the host explicitly
     guarantees the supplied catalog already contains only available and
     permitted models; otherwise entries must carry explicit true ``available``
-    and ``permitted`` booleans. Explicit values other than ``True`` always block.
+    and ``permitted`` booleans. Explicit denials and duplicate IDs always block.
+    Automatic workers also need explicit, trusted task eligibility.
     """
     path = Path(config_file) if config_file is not None else config_path(home)
     path_str = str(path)
@@ -314,20 +316,12 @@ def resolve_route(
     ):
         return _fallback("workload_unknown", path_str, config_status)
 
-    active_entry = None
-    for entry in catalog:
-        if (
-            isinstance(entry, dict)
-            and entry.get("id") == active_model
-            and isinstance(entry.get("provider"), str)
-            and entry["provider"].strip()
-        ):
-            active_entry = entry
-            break
-    if active_entry is None:
+    index = _catalog_index(catalog)
+    active_entry = index.get(active_model) if isinstance(active_model, str) else None
+    provider = active_entry.get("provider") if active_entry is not None else None
+    if not isinstance(provider, str) or not provider.strip():
         return _fallback("active_model_unavailable", path_str, config_status)
 
-    active_provider = active_entry["provider"]
     active_price = _price(active_entry)
     if active_price is None:
         return _fallback("pricing_unavailable", path_str, config_status)
@@ -336,7 +330,7 @@ def resolve_route(
     for entry in catalog:
         if not isinstance(entry, dict):
             continue
-        if entry.get("provider") != active_provider:
+        if entry.get("provider") != provider:
             continue
         entry_id = entry.get("id")
         if not isinstance(entry_id, str) or not entry_id.strip() or entry_id == active_model:
@@ -346,7 +340,7 @@ def resolve_route(
     usable = [
         entry
         for entry in same_provider
-        if _is_usable(entry, catalog_filtered=catalog_filtered)
+        if index[entry["id"]] is not None and _is_usable(entry, catalog_filtered=catalog_filtered)
     ]
     if not usable:
         if same_provider:
