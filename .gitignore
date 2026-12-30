@@ -6,8 +6,13 @@ benchmarks/results/
 plugins/tierly/evals/results/
 *.jsonl
 .DS_Store
+# Generated skill release assets (publish separately from source)
+/tierly-skill*.zip
+/tierly-skill*.zip.sha256
+
 # Local host settings, model configuration, and credentials
 .claude/
+.omx/
 .agents/
 .codegraph/
 /.tierly/
