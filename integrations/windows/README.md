@@ -49,8 +49,12 @@ does not include the Windows host).
    `Use Tierly: ` prefix exits before loading config or starting the host; handle that ordinary
    request in your usual chat with its existing permissions. The bridge checks subscription
    headroom before dispatch.
-3. On success, look for `edit_owned` and `run_check`, each with `exit_code: 0`. Read
-   `$workspace\labels.py` and compare it with the original example. Failed or interrupted runs can
+3. On success, look for `edit_owned` and `run_check`, each with `exit_code: 0` and the
+   same `owned_sha256`. The check also records `check_sha256`. The host verifies the
+   replacement bytes before and after the check, and again after master review. A raw
+   exit code without these checks is not a verified result. Use a workspace nobody else
+   is changing during the run; byte comparisons are not locking or sandbox enforcement.
+   Read `$workspace\labels.py` and compare it with the original example. Failed or interrupted runs can
    leave a partial edit. Cancellation request, acknowledgment, and terminal status are separate
    evidence. Without a terminal status, remote cancellation is unconfirmed. Nothing is
    automatically copied back, committed, or retried.

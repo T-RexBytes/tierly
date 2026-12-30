@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 from collections import deque
 import json
 import os
@@ -170,7 +171,8 @@ class Actions:
             raise ValueError("the owned file and check must be nonempty")
         self.before.decode("utf-8")
         self.check_before.decode("utf-8")
-        self.edit_attempted = self.edited = self.tested = False
+        self.edit_attempted = self.tested = False
+        self.replacement = None
         self.current = None
         self.events = []
 
@@ -205,6 +207,17 @@ class Actions:
             self.host.ask("command/exec/terminate", {"processId": self.current}, deadline=time.monotonic() + 5)
             self.current = None
 
+    def current_owned(self):
+        return read_bounded(approved_file(self.root, self.owned.relative_to(self.root)))
+
+    def verify_result(self, when="after execution"):
+        current = self.current_owned()
+        if self.replacement is None or current != self.replacement:
+            raise ValueError("owned file does not match the worker replacement")
+        if read_bounded(approved_file(self.root, self.check.relative_to(self.root))) != self.check_before:
+            raise ValueError(f"approved check changed {when}")
+        return current
+
     def call(self, name, args, deadline):
         if time.monotonic() >= deadline:
             raise TimeoutError("worker action arrived after deadline")
@@ -213,7 +226,7 @@ class Actions:
             data = content.encode("utf-8") if isinstance(content, str) else b""
             if not 0 < len(data) <= MAX_FILE:
                 raise ValueError("edit needs bounded nonempty UTF-8 content")
-            before = read_bounded(approved_file(self.root, self.owned.relative_to(self.root)))
+            before = self.current_owned()
             if before != self.before or before == data:
                 raise ValueError("owned file changed before edit or proposed content did not change it")
             code = ("from pathlib import Path\nimport sys\n"
@@ -222,17 +235,25 @@ class Actions:
                     "Path(sys.argv[1]).write_bytes(data)\n")
             self.edit_attempted = True
             result = self.exec(name, ["-I", "-S", "-B", "-c", code, str(self.owned)], deadline, "edit", stdin=data)
-            self.edited = result["exitCode"] == 0
-        elif name == "run_check" and self.edited and not self.tested and args == {}:
-            if read_bounded(approved_file(self.root, self.check.relative_to(self.root))) != self.check_before:
-                raise ValueError("approved check changed before execution")
+            event = {"action": name, "exit_code": result["exitCode"]}
+            self.events.append(event)
+            if event["exit_code"] == 0:
+                if self.current_owned() != data:
+                    raise ValueError("owned file does not match the worker replacement")
+                self.replacement = data
+                event["owned_sha256"] = hashlib.sha256(data).hexdigest()
+        elif name == "run_check" and self.replacement is not None and not self.tested and args == {}:
             self.tested = True
+            checked = self.verify_result("before execution")
             result = self.exec(name, ["-I", "-S", "-B", str(self.check)], deadline, "check")
+            event = {"action": name, "exit_code": result["exitCode"]}
+            self.events.append(event)
+            self.verify_result()
+            event.update(owned_sha256=hashlib.sha256(checked).hexdigest(),
+                         check_sha256=hashlib.sha256(self.check_before).hexdigest())
         else:
             raise ValueError("worker action denied; no extra paths, commands, or repeated actions")
-        exit_code = result["exitCode"]
-        self.events.append({"action": name, "exit_code": exit_code})
-        return exit_code
+        return event["exit_code"]
 
 
 def check_scope(actions):
@@ -360,7 +381,7 @@ def turn(host, model, effort, root, tools, inputs, callback, deadline, evidence)
 
 
 def dispatch(actions, skill, task, master, worker, effort, deadline, evidence):
-    host, root, owned, check = actions.host, actions.root, actions.owned, actions.check
+    host, root, owned = actions.host, actions.root, actions.owned
     caps = {row["model"]: {entry["reasoningEffort"] for entry in row["supportedReasoningEfforts"]}
             for row in host.ask("model/list", {"includeHidden": False})["data"]}
     if "low" not in caps.get(master, ()) or effort not in caps.get(worker, ()):
@@ -378,7 +399,7 @@ def dispatch(actions, skill, task, master, worker, effort, deadline, evidence):
                 or not isinstance(args["brief"], str) or not 0 < len(args["brief"]) <= 2000):
             raise ValueError("only one bounded worker brief is allowed")
         ran = True
-        if read_bounded(approved_file(root, owned.relative_to(root))) != actions.before:
+        if actions.current_owned() != actions.before:
             raise ValueError("owned file changed before dispatch")
         turn(host, worker, effort, root, [
             tool("edit_owned", "Replace the sole owned UTF-8 file with the requested edit.", "content"),
@@ -388,11 +409,10 @@ def dispatch(actions, skill, task, master, worker, effort, deadline, evidence):
             f"Selected source data:\n{selected}"}],
             lambda action, payload: f"Native action exit code: {actions.call(action, payload, deadline)}",
             deadline, evidence["worker"])
-        if actions.events != [{"action": "edit_owned", "exit_code": 0}, {"action": "run_check", "exit_code": 0}]:
-            raise ValueError("worker edit and approved check did not both pass")
-        updated = read_bounded(approved_file(root, owned.relative_to(root)))
-        if not updated or updated == actions.before or read_bounded(check) != actions.check_before:
-            raise ValueError("post-check file review failed")
+        completed = [(event["action"], event.get("exit_code")) for event in actions.events]
+        if completed != [("edit_owned", 0), ("run_check", 0)] or "check_sha256" not in actions.events[-1]:
+            raise ValueError("worker edit and approved check did not both pass on the verified files")
+        updated = actions.verify_result()
         return "Host confirmed the scoped edit and approved check (exit 0). Review the updated owned file.\n" + updated.decode("utf-8")
 
     turn(host, master, "low", root, [tool("delegate_scoped", "Call the pinned worker once with a short brief. "
@@ -403,6 +423,7 @@ def dispatch(actions, skill, task, master, worker, effort, deadline, evidence):
          {"type": "skill", "name": "tierly", "path": str(skill)}], delegate, deadline, evidence["master"])
     if not ran:
         raise ValueError("installed skill did not invoke the scoped worker")
+    actions.verify_result("after master review")
     evidence["report"] = route.format_report(decision, status="ok", worker_ran=True,
         worker_model=worker, effort=effort, usage=evidence["worker"].get("usage"))
 

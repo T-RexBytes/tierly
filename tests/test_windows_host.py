@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 from collections import deque
 from pathlib import Path
 import shutil
@@ -52,9 +53,10 @@ def test_approved_path_rejects_hardlinks(files):
 
 
 class Native:
-    def __init__(self, exits=()):
+    def __init__(self, exits=(), *, apply_edits=True):
         self.exits = iter(exits)
         self.calls = []
+        self.apply_edits = apply_edits
 
     def request_id(self):
         return 1
@@ -64,7 +66,12 @@ class Native:
 
     def wait_reply(self, req, method, deadline):
         assert req == 1 and method == "command/exec"
-        return {"exitCode": next(self.exits)}
+        exit_code = next(self.exits)
+        if exit_code == 0 and self.apply_edits:
+            edit, stdin = self.calls[-2:]
+            assert edit[0] == "command/exec" and stdin[0] == "command/exec/write"
+            Path(edit[1]["command"][-1]).write_bytes(base64.b64decode(stdin[1]["deltaBase64"]))
+        return {"exitCode": exit_code}
 
     def ask(self, method, params, *, deadline):
         self.calls.append((method, params))
@@ -106,7 +113,12 @@ def test_edit_and_check_use_fixed_profiles_and_argv(files):
     assert test["permissionProfile"] == "tierly-check" and test["command"] == [sys.executable, "-I", "-S", "-B", str(check)]
     assert test["streamStdin"] is False
     assert 0 < test["timeoutMs"] <= 10_000
-    assert actions.events == [{"action": "edit_owned", "exit_code": 0}, {"action": "run_check", "exit_code": 0}]
+    digest = hashlib.sha256(b"value = 2\n").hexdigest()
+    assert actions.events == [
+        {"action": "edit_owned", "exit_code": 0, "owned_sha256": digest},
+        {"action": "run_check", "exit_code": 0, "owned_sha256": digest,
+         "check_sha256": hashlib.sha256(check.read_bytes()).hexdigest()},
+    ]
 
 
 @pytest.mark.parametrize("name", ["owned", "check"])
@@ -142,7 +154,8 @@ def test_preflight_checks_both_profiles_without_running_checker(files):
     assert len(rejected.calls) == 1
 
 
-def test_example_uses_distinct_master_and_worker_with_fixed_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize("stale_after_review", [False, True])
+def test_example_uses_distinct_master_and_worker_with_fixed_check(tmp_path, monkeypatch, stale_after_review):
     root = tmp_path.resolve()
     repo = bridge.SKILL_DIR.parents[1]
     for entry in (repo / "integrations/windows/example").glob("*.py"):
@@ -170,6 +183,8 @@ def test_example_uses_distinct_master_and_worker_with_fixed_check(tmp_path, monk
         if model == "master":
             assert [tool["name"] for tool in tools] == ["delegate_scoped"]
             assert "Host confirmed" in callback("delegate_scoped", {"brief": "Trim before lowercasing"})
+            if stale_after_review:
+                owned.write_bytes(b"unverified change\n")
         else:
             assert model == "worker" and [tool["name"] for tool in tools] == ["edit_owned", "run_check"]
             callback("edit_owned", {"content": "def label_key(label: str) -> str:\n    return label.strip().lower()\n"})
@@ -180,10 +195,17 @@ def test_example_uses_distinct_master_and_worker_with_fixed_check(tmp_path, monk
     host = ExampleHost([0])
     actions = bridge.Actions(host, root, owned, check)
     evidence = {}
-    bridge.dispatch(actions, bridge.SKILL_DIR / "SKILL.md", "Trim label whitespace", "master", "worker", "low",
-                    time.monotonic() + 10, evidence)
-    assert evidence["report"]["worker_model"] == "worker" and evidence["report"]["worker_ran"] is True
-    assert actions.events == [{"action": "edit_owned", "exit_code": 0}, {"action": "run_check", "exit_code": 0}]
+    args = (actions, bridge.SKILL_DIR / "SKILL.md", "Trim label whitespace", "master", "worker", "low",
+            time.monotonic() + 10, evidence)
+    if stale_after_review:
+        with pytest.raises(ValueError, match="does not match the worker replacement"):
+            bridge.dispatch(*args)
+        assert "report" not in evidence
+    else:
+        bridge.dispatch(*args)
+        assert evidence["report"]["worker_model"] == "worker" and evidence["report"]["worker_ran"] is True
+    assert [event["exit_code"] for event in actions.events] == [0, 0]
+    assert actions.events[0]["owned_sha256"] == actions.events[1]["owned_sha256"]
     assert check.read_bytes() == check_before
     assert not (root / ".tierly").exists()
 
@@ -212,6 +234,46 @@ def test_expired_action_and_changed_check_are_denied(files):
     with pytest.raises(ValueError, match="check changed"):
         actions.call("run_check", {}, end)
     assert [name for name, _ in host.calls] == ["command/exec", "command/exec/write"]
+
+
+def test_edit_exit_zero_is_not_proof_of_intended_change(files):
+    actions = bridge.Actions(Native([0], apply_edits=False), *files)
+    end = time.monotonic() + 10
+    with pytest.raises(ValueError, match="does not match the worker replacement"):
+        actions.call("edit_owned", {"content": "value = 2\n"}, end)
+    assert actions.events == [{"action": "edit_owned", "exit_code": 0}]
+    with pytest.raises(ValueError, match="denied"):
+        actions.call("run_check", {}, end)
+
+
+@pytest.mark.parametrize("when", ["before", "during", "after"])
+def test_check_receipt_cannot_certify_stale_bytes(files, when):
+    root, owned, check = files
+
+    class ChangedWhileRunning(Native):
+        def ask(self, method, params, *, deadline):
+            if when == "during" and method == "command/exec" and params["processId"] == "run_check":
+                owned.write_bytes(b"value = 3\n")
+            return super().ask(method, params, deadline=deadline)
+
+    host = ChangedWhileRunning([0, 0])
+    actions = bridge.Actions(host, root, owned, check)
+    end = time.monotonic() + 10
+    actions.call("edit_owned", {"content": "value = 2\n"}, end)
+    if when == "before":
+        owned.write_bytes(b"value = 3\n")
+    if when == "after":
+        actions.call("run_check", {}, end)
+        owned.write_bytes(b"value = 3\n")
+        with pytest.raises(ValueError, match="does not match the worker replacement"):
+            actions.verify_result()
+    else:
+        with pytest.raises(ValueError, match="does not match the worker replacement"):
+            actions.call("run_check", {}, end)
+        assert all("check_sha256" not in event for event in actions.events)
+        checked = any(method == "command/exec" and params["processId"] == "run_check"
+                      for method, params in host.calls)
+        assert checked == (when == "during")
 
 
 def test_interruption_cancels_native_process(files):
