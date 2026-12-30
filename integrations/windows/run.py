@@ -86,7 +86,7 @@ def native_profile(name, grants):
 
 class Host:
     def __init__(self, exe, root, owned=None, check=None, *, profiles=None, control_home=None, temp=None,
-                 default_profile="tierly-check"):
+                 default_profile="tierly-check", preserve_native_agents=False):
         self.events = deque()
         self.inbox = queue.Queue()
         self.seq = 0
@@ -100,10 +100,11 @@ class Host:
             env.update(TEMP=str(temp), TMP=str(temp))
         # The provider process uses existing subscription auth. No secret environment variables
         # are passed. MXC profiles deny the auth files to both action processes.
+        # The stock-native benchmark preflight observes the host's own agent settings.
+        agent_flags = [] if preserve_native_agents else ["--disable", "multi_agent", "--disable", "multi_agent_v2"]
         self.process = subprocess.Popen(
             [exe, "app-server", "--stdio", "--forced-login-method", "chatgpt",
-             "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
-             "--disable", "multi_agent_v2", "-c", 'web_search="disabled"',
+             "--disable", "hooks", "--disable", "plugins", *agent_flags, "-c", 'web_search="disabled"',
              "-c", 'windows.sandbox="mxc"', "-c", f'default_permissions={json.dumps(default_profile)}',
              *profiles],
             cwd=root, env=env,
