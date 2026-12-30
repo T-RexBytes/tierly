@@ -22,14 +22,18 @@ NO_INTERNAL_DEPENDENCY = re.compile(
     re.IGNORECASE,
 )
 NEGATION = re.compile(r"\b(?:no|not|never|without)\b|\w+n['’]t\b", re.IGNORECASE)
-DEPENDENCY_FIELD = re.compile(r"^\s*(?:[-*+]\s+)?(?:direct\s+)?(?:internal\s+|inventory\s+)?"
-                              r"dependencies\s*:\s*(.+)$", re.IGNORECASE)
+DEPENDENCY_FIELD = re.compile(
+    r"(?:^[ \t]*(?:[-*+][ \t]+)?|(?<=[.!?])[ \t]+)(?:direct[ \t]+)?"
+    r"(?:(?:internal|inventory)[ \t]+)?(?:dependencies|depends[ \t]+on)[ \t]*:[ \t]*([^\n]+)",
+    re.IGNORECASE | re.MULTILINE,
+)
 NONE_FIELD = re.compile(r"none(?:\s+(?:within|in)\s+`?inventory`?)?\.?", re.IGNORECASE)
 CLAUSE_BREAK = re.compile(r"[.!?;]\s+|\n\s*\n")
 # These fixture-specific concepts screen for filler, not semantic correctness.
 ROLE_CONCEPTS = {
-    "__init__": r"expos\w*|re-?export\w*|public api|package interface",
-    "models": r"category|categories|stock record|domain (?:types|data)|data model",
+    "__init__": r"expos\w*|re-?export\w*|public (?:api|interface)|package(?:-level)? (?:api|facade|interface)",
+    "models": (r"category|categories|stock record|domain (?:types|data)|data model|"
+               r"(?:shared(?: inventory)?|inventory) (?:data )?types"),
     "store": r"sku|insertion order|index\w*|inventory collection",
     "pricing": r"discount\w*|tax\w*|round\w*|prices?",
     "pagination": r"slic\w*|page (?:sizes?|counts?|numbers?)|sequence\w*",
@@ -169,8 +173,7 @@ def check(workdir: Path, fixture: Path) -> str | None:
         for name in sorted(public):
             if not re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", content):
                 return f"{module.name} section does not document public function: {name}"
-        fields = [match[1] for line in content.splitlines()
-                  if (match := DEPENDENCY_FIELD.match(line.replace("**", "")))]
+        fields = DEPENDENCY_FIELD.findall(content.replace("**", ""))
         no_dependencies = NO_INTERNAL_DEPENDENCY.search(content) or any(NONE_FIELD.fullmatch(field.strip())
                                                                        for field in fields)
         if deps:

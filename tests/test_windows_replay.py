@@ -159,6 +159,38 @@ def test_matched_turn_tools_and_attributed_receipts(tmp_path, monkeypatch, task,
     assert errors == ([] if variant == "without_tierly" else [f"{task} pair 1: run order must be without_tierly then with_tierly"])
 
 
+def test_completed_worker_check_failure_does_not_abort_master_accounting(tmp_path, monkeypatch):
+    entry = TASKS["T03"]
+    case = replay.Case(tmp_path, entry)
+    actions = replay.ScopedActions(None, case)
+    commands = Commands(actions)
+    actions.exec = lambda *a, **k: ({"exitCode": 1, "stdout": "FAIL: grader-only detail", "stderr": ""}
+                                     if a[3] == "check" else commands(*a, **k))
+    evidence = {"case": case, "worker_selected": True, "grader_after_sha256": case.grader_sha}
+
+    def turn(host, model, effort, cwd, tools, inputs, callback, deadline, role, **kwargs):
+        if model == "active/model":
+            output = callback("delegate_scoped", {"brief": "Document the modules."})
+            assert "did not pass" in output and "grader-only detail" not in output
+        else:
+            content = (BENCH / "reference/T03/docs/ARCHITECTURE.md").read_bytes().decode("utf-8")
+            callback("edit_owned", {"path": "docs/ARCHITECTURE.md", "content": content})
+            assert "did not pass" in callback("run_check", {})
+        role.update(dispatched=True, terminal_status="completed", model=model, effort=effort,
+                    thread_id=model, turn_id=model + "-turn",
+                    usage={key: 1 for key in live.USAGE_FIELDS.values()})
+
+    monkeypatch.setattr(live.native, "turn", turn)
+    with pytest.raises(ValueError, match="run did not complete") as failure:
+        live.run_case(actions, entry, "with_tierly", "active/model", "cheap/model", time.monotonic() + 10, evidence)
+    evidence["failure"] = str(failure.value)
+    assert evidence["master"]["terminal_status"] == evidence["worker"]["terminal_status"] == "completed"
+    args = argparse.Namespace(pair=2, variant="with_tierly", master="active/model", worker="cheap/model")
+    row = live.benchmark_record(entry, args, "native", evidence, 5.0, ["windows_run"])
+    assert row["actual_dispatch"]["status"] == "failed"
+    assert not row["passed"] and row["parent_usage"]["input_tokens"] == 1
+
+
 def test_missing_worker_start_is_retained_without_assuming_zero(tmp_path):
     entry = TASKS["T03"]
     case = replay.Case(tmp_path, entry)

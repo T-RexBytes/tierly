@@ -112,7 +112,9 @@ def run_case(actions: ScopedActions, entry: dict, variant: str, master: str,
                     lambda *call: execution("worker", *call), deadline, worker_turn,
                     permission_profile="tierly-model", instructions=ACTION_CONTRACT)
         if not evidence.get("check_passed"):
-            raise ValueError("worker did not complete all approved edits and pass the fixed check")
+            # A completed worker with a failed outcome is not a transport error. Let the
+            # master record the failure and finish so the attempted review can be measured.
+            return "The worker did not pass the required check. Report failure and stop; do not retry."
         evidence["worker_scope_passed"] = True
         updated = {name: native.read_bounded(native.approved_file(case.work, name)).decode("utf-8")
                    for name in scope.owned}
