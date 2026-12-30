@@ -64,7 +64,8 @@ A catalog entry is usable only when it explicitly reports `available: true` and
 never treated as true. The one exception is an explicit host guarantee: pass
 `catalog_filtered=True` only when the host already filtered the catalog it
 supplied to available and permitted models, in which case those flags are not
-required. Explicit denials and non-boolean flags still block the entry. Both
+required. Explicit denials and non-boolean flags still block the entry. Duplicate model IDs
+are ambiguous: the router does not use any of those rows for worker selection or pricing. Both
 input and output prices must be finite positive numbers. Missing, null, zero,
 negative, non-numeric, or unrepresentable rates are unknown, not free.
 

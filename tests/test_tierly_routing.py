@@ -545,6 +545,29 @@ def test_catalog_filtered_cannot_override_explicit_denial(
     assert not cfg.exists()
 
 
+@pytest.mark.parametrize("mode", ["auto", "manual", "pinned"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_duplicate_worker_ids_cannot_mask_a_catalog_denial(cfg: Path, mode: str, reverse: bool) -> None:
+    raw = write_config(cfg, mode="pinned", model_id=SMALL) if mode == "pinned" else None
+    alternatives = [model(SMALL), model(SMALL, permitted=False, provider="other-provider")]
+    if reverse:
+        alternatives.reverse()
+    decision = route.resolve_route(ACTIVE, config_file=cfg, catalog=[active_entry(), *alternatives],
+                                   catalog_filtered=True, worker_model=SMALL if mode == "manual" else None,
+                                   **WORKLOAD)
+    assert decision["fallback_reason"] == "worker_unavailable"
+    assert not decision["worker_selected"]
+    assert (cfg.read_bytes() if cfg.exists() else None) == raw
+
+
+def test_auto_cannot_price_against_duplicate_active_rows(cfg: Path) -> None:
+    decision = route.resolve_route(ACTIVE, config_file=cfg,
+                                   catalog=[active_entry(), active_entry(input_rate=8.0), model(SMALL)],
+                                   **WORKLOAD)
+    assert decision["fallback_reason"] == "active_model_unavailable"
+    assert not cfg.exists()
+
+
 @pytest.mark.parametrize("eligible", [_MISSING, False, None, "true", 1])
 def test_auto_needs_explicit_task_eligibility(cfg: Path, eligible: object) -> None:
     entry = model(SMALL, eligible=eligible, available=_MISSING, permitted=_MISSING)
