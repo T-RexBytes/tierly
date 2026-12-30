@@ -2,8 +2,8 @@
 
 ## Our pledge
 
-We want Tierly to be a welcoming place for everyone. We pledge to make participation respectful
-and free from harassment, regardless of a person's background or identity.
+Everyone who uses, contributes to, or maintains Tierly has the right to participate free
+from harassment. We welcome people of all backgrounds, identities, and experience levels.
 
 ## Our standards
 
@@ -35,10 +35,11 @@ enforcement decisions when appropriate.
 
 ## Reporting
 
-Contact the maintainer, Sourish Panda (GitHub `@T-RexBytes`), privately by opening a security
-advisory at <https://github.com/T-RexBytes/tierly/security/advisories/new>. Only maintainers can
-see a private advisory. You can also contact the maintainer through their
-[GitHub profile](https://github.com/T-RexBytes). Reports are handled confidentially.
+If a project maintainer provides a private contact channel, use it for sensitive reports.
+On GitHub, you can [report abusive content or behavior privately to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+Include a link to the relevant content if safe to do so. Do not post private details in a
+public issue or pull request. Maintainers handle reports they receive as confidentially
+as possible. Project security advisories are reserved for [technical vulnerabilities](SECURITY.md).
 
 ## Enforcement guidelines
 

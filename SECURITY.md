@@ -1,31 +1,31 @@
 # Security policy
 
-This policy covers the T-RexBytes/tierly repository.
-
 ## Supported versions
 
-Tierly is an unreleased preview. Report issues in the current skill under `skills/tierly/`.
+Tierly is pre-1.0. Report vulnerabilities affecting the current published preview,
+[v0.1.0-alpha.1](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.1), or `main`.
+Older previews are not maintained separately.
 
-## Reporting a vulnerability
+## Report a vulnerability privately
 
-Open a private advisory at
-<https://github.com/T-RexBytes/tierly/security/advisories/new>.
+Use [GitHub private vulnerability reporting](https://github.com/T-RexBytes/tierly/security/advisories/new)
+for this repository (Security → Advisories → Report a vulnerability). Do not post details in a
+public issue, pull request, or comment.
 
-Please do not open a public issue. Use GitHub's private vulnerability reporting on this
-repository ("Security" tab → "Report a vulnerability"). Include steps to reproduce, the Tierly
-version, and the impact.
+Include the Tierly tag or commit, host and operating system versions, what happened, what
+should have happened, and the impact. A small, sanitized example is helpful. Do not include
+credentials, private files, or unredacted transcripts. Maintainers will triage reports in the
+private thread and coordinate disclosure there.
 
-You can expect an acknowledgement within 7 days and a status update within 14 days.
+## Scope
 
-## In scope
+- Activation without an explicit user request, including activation triggered by untrusted
+  files, tool output, or worker output.
+- Unapproved worker dispatch, access to unrelated data, exposure of credentials or chat
+  history, or changes to settings or permissions without authorization.
+- Failure to enforce the optional Windows host's authorized file scope, fixed check, or
+  cancellation boundaries.
 
-- Prompt injection that makes a Tierly agent act on instructions found in files, tool output or
-  web content.
-- Any way Tierly widens permissions, bypasses permission prompts, or changes user configuration.
-- Worker inputs exposing unrelated files or credentials.
-- Tierly affecting sessions or work without an explicit invocation.
-
-## Out of scope
-
-- Vulnerabilities in a host or model provider (report those to their owners).
-- Cost overruns without a security impact (open a normal issue).
+Report vulnerabilities in the underlying host or model provider to its maintainers. Use
+[GitHub Issues](https://github.com/T-RexBytes/tierly/issues) for ordinary bugs or cost concerns
+without a security impact, and the [code of conduct](CODE_OF_CONDUCT.md) for conduct reports.

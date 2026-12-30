@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.1.0-alpha.1 — Portable skill preview
+## Unreleased
+
+- Updated installation, contribution, and security reporting guidance for the public repository.
+- Ignored local harness state and generated skill release archives.
+
+## [0.1.0-alpha.1](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.1) — 2026-12-30
+
+First public pre-release. The skill ZIP and SHA-256 checksum are attached to the release.
 
 - Added the opt-in Agent Skill and versioned model config. The active model plans and reviews;
   the preview worker returns bounded proposals by default.
@@ -12,9 +19,5 @@
 - Kept automatic worker selection behind host permissions, supported effort, and known prices.
 - Added a three-task paired benchmark with cost and quality checks. Missing or incomplete
   evidence does not count as savings.
-- Kept the historical prototype and maintainer notes out of the public skill tree.
-
-## Earlier research (unreleased)
-
-The prototype's two-task pilot estimated $0.60 for Tierly versus $0.37 without, at 2/2 passes
-for both. The result belongs to the retired prototype, not the current skill.
+- Added offline CI on Windows and Ubuntu. Scoped worker execution beyond the optional
+  Windows host and total-cost savings are not verified.

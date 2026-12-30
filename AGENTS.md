@@ -1,18 +1,22 @@
 # Tierly contributor instructions
 
-`skills/tierly/` is the installable, harness-agnostic skill. Start with [README.md](README.md)
-and [CONTRIBUTING.md](CONTRIBUTING.md).
+Start with [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The installable,
+harness-agnostic package is [`skills/tierly/`](skills/tierly/). Host integrations are separate
+and optional.
 
-- Tierly runs only when the user asks. Workers default to proposals; the active model applies
-  and checks them. Explicit worker execution needs exact native file and test controls while
-  the master plans and reviews. The optional Windows host passed one scoped smoke test; do not
-  claim broader execution or savings from that result.
-- Reuse native host tools. No extra skill runtime dependencies, permission changes, or
-  disclosure of credentials or unrelated workspace data.
-- Put product tests under `tests/`. Keep the CI and tests offline. Use the
-  [paired benchmark](benchmarks/PAIRED.md) for savings; ask before paid runs or publishing.
-- Windows first, then Linux, then macOS. If local notes are present, resume at
-  `docs/NEXT-SESSION.md`. Do not depend on local-only files in public code, CI, or Markdown links.
+- Preserve explicit opt-in. Normal prompts do not activate Tierly, access its config, or
+  change the host's model, tools, permissions, or workflow.
+- Workers default to tool-free proposals. The active model plans and reviews. Worker edits
+  and checks require explicit authorization, exact native file permissions, one approved
+  check, and host evidence. Fail closed when required controls are unavailable.
+- Use native host capabilities. Do not add skill runtime dependencies, weaken permission
+  boundaries, or expose credentials, chat history, or unrelated workspace data.
+- Put product tests in [`tests/`](tests/). Keep tests and CI offline with respect to models.
+  Verify scoped execution on Windows first, then Linux, then macOS. Report only what passed
+  on the named host and platform. Use the [paired benchmark](benchmarks/PAIRED.md) for
+  savings claims; ask before paid runs or publishing.
+- Keep public docs, code, and CI independent of local notes, run logs, and credentials.
+  Use a pull request for `main` and follow its required checks.
 
 ```bash
 python scripts/validate_repo.py
