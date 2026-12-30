@@ -39,6 +39,30 @@ checkers, and does not touch user config. The synthetic ledger demonstrates that
 legitimately delegate, Tierly can also delegate, and failed workers with missing usage must make
 costs unknown. Synthetic statistics demonstrate the reporting path only.
 
+### Codex no-model preflight
+
+```powershell
+python benchmarks/native_default/codex_probe.py
+```
+
+On Windows with Codex CLI 0.180.0, this starts three fresh app-server sessions in disposable
+homes. It checks the effective native-agent feature flags without changing them, confirms
+Tierly is discovered only in its assigned arm, verifies the same active model settings,
+and checks that the T03 fixture is unchanged. It opens ephemeral threads but sends no
+`turn/start` requests. By default it uses empty profiles and does not consume your existing
+Codex configuration, instructions, or credentials. Its `live_ready` remains false: a feature
+flag and a started thread do not prove worker dispatch, exact permissions, or cost accounting.
+
+Use `--study-home <dedicated-profile>` to inspect a dedicated profile that you have separately
+signed in to with the normal Codex login flow. That opt-in lets Codex use its local state in the
+named profile; the probe checks account type without refreshing its token. It rejects the
+personal Codex home, profiles inside the checkout, and profiles with configured MCP servers
+or unrelated instructions. Do not copy personal credentials to set up a profile.
+
+A dedicated signed-in benchmark profile, child-safe native edit/grade permissions in every
+arm, and independently qualified child usage accounting are still prerequisites to a live
+calibration.
+
 ## Collect actual evidence (not automated by this preview)
 
 1. Obtain approval for the live-run budget. Start with one **T03 calibration block**. In each
@@ -52,7 +76,12 @@ costs unknown. Synthetic statistics demonstrate the reporting path only.
    confidential paths. Do not record an event for an agent that was merely selected. Mark worker
    visibility `unknown` when the event stream cannot rule out omitted workers. Set accounting
    `exclusive` only if each usage row covers its own turn and no descendants; do not mix an
-   inclusive parent total with separate child usage. Missing values are `null`.
+   inclusive parent total with separate child usage. Missing values are `null`. For a local
+   Codex app-server notification capture, `python benchmarks/native_default/codex_events.py capture.jsonl --root-thread <id>`
+   extracts candidate turns. It matches native spawn and child metadata, uses the last observed
+   cumulative counters only for a fresh single-turn thread, and replaces native IDs with local
+   aliases. It never certifies visibility or exclusivity; both remain `unknown` until separately
+   qualified. Keep the raw capture local. The report does not include prompts or command output.
 3. Use the same independent checker for all arms. The reviewer also records critical regressions
    and rates the handoff separately: `0` absent, `1` states a disposition, `2` also names what was
    independently verified, `3` also separates the remaining uncertainties and next action. Use
