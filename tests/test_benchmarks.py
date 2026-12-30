@@ -343,3 +343,42 @@ def test_cli_requires_complete_matched_evidence(
     if not incomplete:
         assert "| T04 | without_tierly | 3 | 3/3 | 3 | 1.0000 | 0 | 0 |" in out
         assert "| T09 | with_tierly | 3 | 3/3 | 3 | 0.5000 | 0 | 3 |" in out
+
+
+@pytest.mark.parametrize(("case", "code", "message"), [
+    ("at threshold", 0, "Mechanical screen met"),
+    ("insufficient savings", 4, "less than 15%"),
+    ("regression", 4, "fewer treatment passes for T03"),
+    ("both fail", 4, "neither variant passed T03"),
+    ("mixed prices", 3, "one dated rate snapshot"),
+    ("extra pair", 3, "complete declared schedule"),
+])
+def test_mechanical_gate_excludes_tiny_cost_but_includes_its_quality(
+    case: str, code: int, message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    rates = {"basis": "example equivalent", "source": "https://example.org/rates",
+             "date": "2026-12-30", "sha256": "snapshot"}
+    rows = []
+    for item in pb.build_schedule(ENTRIES, 4 if case == "extra pair" else 3):
+        task, variant = item["task"], item["variant"]
+        treatment = variant == "with_tierly"
+        total = 0.85 if treatment else 1.0
+        if task == "T04" and treatment:
+            total = 25.0  # Not a delegated workload; still subject to the pass-rate screen.
+        if case == "insufficient savings" and task != "T04" and treatment:
+            total = 0.8501
+        row = paired_record(task, item["pair"], item["position"], variant, cost=total, pricing=rates)
+        if treatment and task != "T04":
+            record_worker_run(row)
+        if task == "T03" and (case == "both fail" or (case == "regression" and treatment and item["pair"] == 1)):
+            row.update(check_passed=False, passed=False)
+        if case == "mixed prices" and not rows:
+            row["pricing"] = {**rates, "date": "2026-12-29"}
+        rows.append(row)
+    path = tmp_path / "priced.jsonl"
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert pb.main(["--records", str(path), "--gate"]) == code
+    text = capsys.readouterr().out
+    assert message in text
+    if code == 0:
+        assert "15.00%" in text and "Source review" in text

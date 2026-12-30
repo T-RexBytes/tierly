@@ -189,7 +189,10 @@ why the run failed. Do not retry or count that worker as a confirmed no-op.
    Validation checks the frozen prompts, task IDs and fingerprints, alternating pair order,
    equal controls, and consistency of run outcomes. Exit 1 means invalid records; exit 2 means the file or
    arguments could not be read; exit 3 means incomplete coverage, unknown costs, or a deviation
-   from the expected dispatch pattern. Exit 0 is not a release verdict; apply the checks below.
+   from the expected dispatch pattern. Exit 0 validates the records, not the release. Add
+   `--gate` to screen the exact schedule against one recorded rate snapshot: exit 3 is
+   inconclusive, and exit 4 fails the cost or automated quality threshold. A passing screen
+   still requires independent source and critical-regression review.
    Record which rates and date you used. If the host total already includes the worker,
    do not add that worker cost again.
 
