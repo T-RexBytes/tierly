@@ -451,7 +451,9 @@ def dispatch(actions, skill, task, master, worker, effort, deadline, evidence):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("request", nargs="?")
-    parser.add_argument("--preflight", action="store_true", help="verify the installed skill and file grants without a model")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preflight", action="store_true", help="verify the installed skill and file grants without a model")
+    mode.add_argument("--execute", action="store_true", help="authorize a worker edit and the approved check")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--owned")
     parser.add_argument("--check")
@@ -467,6 +469,8 @@ def main(argv=None):
     if not args.preflight and task is None:
         print(json.dumps({"status": "not_activated", "worker_ran": False}))
         return 0
+    if task is not None and not args.execute:
+        parser.error("worker edits and tests require --execute; use your usual chat for proposals")
     if not all((args.workspace, args.owned, args.check)):
         parser.error("supply a disposable workspace, owned file, and approved check")
     if task is not None and (len(task) > 2500 or not all((args.master, args.worker))):
