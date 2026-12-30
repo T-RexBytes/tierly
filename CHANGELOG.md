@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added explicit planning, active-only and proposal-review requests with an active-model review card.
+- Added the offline stock-native comparison planner and ledger report. The protocol requires native
+  delegation in both stock control arms and in the Tierly arm; no live comparative result is claimed.
 - Added the optional Tierly Proof preview: a reproducible offline proposal replay, a versioned
   content-free receipt, and a validator that keeps replay, live dispatch, and unknown results distinct.
 - Added a separate opt-in Windows/Codex proposal command with an isolated, tool-free worker.

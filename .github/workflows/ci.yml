@@ -30,3 +30,5 @@ jobs:
       - name: Verify the offline proposal demo
         run: python integrations/proof/cli.py demo --json | python integrations/proof/cli.py verify -
       - run: python benchmarks/paired_benchmark.py --dry-run
+      - name: Exercise the stock-native baseline offline
+        run: python benchmarks/native_default/compare.py report --synthetic

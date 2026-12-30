@@ -65,7 +65,22 @@ If the harness cannot install files, copy the folder yourself. If its discovery 
 
 ## Use Tierly
 
-Once Tierly is available, make a direct request:
+Tierly does not replace your harness's native delegation. Its added workflow is a bounded
+handoff: define what the worker gets, review what came back, and show what the active model
+verified before applying anything.
+
+```text
+Use Tierly: Plan the handoff for this bug. Do not dispatch.
+Use Tierly: Review this proposal against the repository. Do not dispatch. Show the review card.
+Use Tierly: Implement this fix on the active model only. Do not delegate.
+```
+
+Each example is a separate chat request. The review card separates the **Decision**,
+**Verified**, and **Remaining** items. Explicit no-dispatch requests do not consult worker
+routing preferences. These are skill instructions for the active chat, not flags for the
+separate native proposal or edit commands.
+
+For a native worker proposal, make a direct request:
 
 ```text
 Use Tierly: Review parser.py and propose one regression test. Do not edit files or run tests.
@@ -90,4 +105,4 @@ To upgrade, move the old `tierly` folder outside the skills directory and copy i
 - [Security policy](SECURITY.md) and [public issue tracker](https://github.com/T-RexBytes/tierly/issues)
 - [Changelog](CHANGELOG.md), [MIT license](LICENSE), and [paired benchmark method](benchmarks/PAIRED.md)
 
-CI runs offline checks. Skill discovery does not prove live delegation, and this preview does not establish lower total cost at equal quality.
+CI runs offline checks. Skill discovery does not prove live delegation, and this preview does not establish lower total cost at equal quality. The [stock-native comparison](benchmarks/native_default/README.md) tests a separate question: whether Tierly improves on a harness with its own delegation still available. The study planner and synthetic report run offline; live comparison results are not yet established.
