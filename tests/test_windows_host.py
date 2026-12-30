@@ -354,7 +354,8 @@ def test_native_turn_records_observed_completion(files):
     evidence = {}
     bridge.turn(host, "worker", "low", files[0], [], [], lambda *_: pytest.fail("unexpected action"),
                 time.monotonic() + 10, evidence)
-    assert evidence == {"dispatched": True, "usage": usage, "terminal_status": "completed"}
+    assert evidence == {"dispatched": True, "usage": usage, "terminal_status": "completed",
+                        "model": "worker", "effort": "low", "thread_id": "thread", "turn_id": "turn"}
     assert [msg["method"] for msg in host.calls] == ["thread/start", "turn/start"]
 
 

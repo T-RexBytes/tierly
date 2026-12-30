@@ -22,6 +22,10 @@ NO_INTERNAL_DEPENDENCY = re.compile(
     re.IGNORECASE,
 )
 NEGATION = re.compile(r"\b(?:no|not|never|without)\b|\w+n['’]t\b", re.IGNORECASE)
+DEPENDENCY_FIELD = re.compile(r"^\s*(?:[-*+]\s+)?(?:direct\s+)?(?:internal\s+|inventory\s+)?"
+                              r"dependencies\s*:\s*(.+)$", re.IGNORECASE)
+NONE_FIELD = re.compile(r"none(?:\s+(?:within|in)\s+`?inventory`?)?\.?", re.IGNORECASE)
+CLAUSE_BREAK = re.compile(r"[.!?;]\s+|\n\s*\n")
 # These fixture-specific concepts screen for filler, not semantic correctness.
 ROLE_CONCEPTS = {
     "__init__": r"expos\w*|re-?export\w*|public api|package interface",
@@ -165,9 +169,15 @@ def check(workdir: Path, fixture: Path) -> str | None:
         for name in sorted(public):
             if not re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", content):
                 return f"{module.name} section does not document public function: {name}"
+        fields = [match[1] for line in content.splitlines()
+                  if (match := DEPENDENCY_FIELD.match(line.replace("**", "")))]
+        no_dependencies = NO_INTERNAL_DEPENDENCY.search(content) or any(NONE_FIELD.fullmatch(field.strip())
+                                                                       for field in fields)
         if deps:
-            clauses = re.split(r"[.!?;]\s+|\n\s*\n", content)
-            if NO_INTERNAL_DEPENDENCY.search(content):
+            clauses = CLAUSE_BREAK.split(content)
+            # The label applies to each entry, but negation applies only to its own clause.
+            clauses += [f"Dependencies: {part}" for field in fields for part in CLAUSE_BREAK.split(field)]
+            if no_dependencies:
                 return f"{module.name} section denies real internal dependencies"
             for dep in sorted(deps):
                 # Import names are case-sensitive; a class like Store isn't the store module.
@@ -175,7 +185,7 @@ def check(workdir: Path, fixture: Path) -> str | None:
                             and re.search(rf"\b{re.escape(dep)}\b", clause)]
                 if not mentions or any(NEGATION.search(clause) for clause in mentions):
                     return f"{module.name} section must affirm its internal dependency: {dep}"
-        elif not NO_INTERNAL_DEPENDENCY.search(content):
+        elif not no_dependencies:
             return (f"{module.name} section must state that it has no internal "
                     "inventory dependencies or uses only the standard library")
     return None

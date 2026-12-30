@@ -84,6 +84,45 @@ and verifies grading-process-tree cancellation. Cases and JSON receipts are loca
 these are controls, not cost runs. Delete the disposable copies when no longer needed.
 This does not change the [one-file preview integration](../integrations/windows/README.md).
 
+## Experimental matched Windows runner
+
+First pass the no-model replay. The matched runner starts one fresh case per explicit command.
+Both variants use the same scope, fixed check, `low` master effort, and first user request
+(up to the Tierly activation prefix). Only treatment attaches the skill. For T04, both
+variants edit and check in the master. For T03/T09, only the treatment routes those actions
+through the explicitly pinned worker. The master still reviews the resulting files. The
+runner verifies child denials and cancellation before any turn and logs the actual actor for
+each action. Grader output is retained locally but hidden from both models.
+
+```powershell
+python benchmarks/windows_run.py --subscription --parent $env:TEMP --task T03 --pair 1 --variant without_tierly --master $master
+python benchmarks/windows_run.py --subscription --parent $env:TEMP --task T03 --pair 1 --variant with_tierly --master $master --worker $worker
+```
+
+Use an existing ChatGPT subscription, not an API key. The host requires at least 40% of
+the five-hour window remaining. The observed-token stop is still active; it is not a billing
+limit. The runner writes `record.json` and `host.json` into each printed case folder, even
+when the model fails. Keep those folders local and in run order. Do not retry or swap in a
+passing result. Calibration runs must remain separate from a predeclared comparison.
+
+Use `windows_evidence.py` to verify the folders and convert native usage to dated
+**standard short-context API equivalents**, not subscription charges. A `rates.json` snapshot
+must have `basis: "standard-short-api-equivalent"`, the observation `date` (`YYYY-MM-DD`),
+an HTTPS `source`, a `short_context_limit`, and `models` mapping each exact model ID to
+positive `input`, `cached_input`, and `output` prices in USD per million tokens. Verify the
+published tier and date yourself; the collector downloads nothing. Turns with missing final
+usage, missing rates, unqualified cache-write rates, or ambiguous context tiers stay unpriced.
+
+```powershell
+python benchmarks/windows_evidence.py --rates rates.json <case-folder-1> <case-folder-2> ...
+```
+
+Save the collector's stdout as UTF-8 JSONL and pass it to the offline validator. The collector
+verifies receipts, run order, and unique native turns. It does not replace source review or
+guarantee that a model did not make a semantic error. If the grader needs correction during
+calibration, keep the original records, freeze the corrected version before formal runs, and
+do not mix the grader revisions in one comparison.
+
 ## Record fields
 
 Record one JSON object per run in JSONL. Keep actual dispatch separate from the routing
