@@ -84,6 +84,26 @@ def test_t03_rejects_false_section_evidence(
     assert result.returncode != 0 and reason in result.stdout, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("negate", [False, True])
+def test_t03_recognizes_labeled_dependency_lists(tmp_path: Path, negate: bool) -> None:
+    workdir = copy_fixture("T03", tmp_path, reference=True)
+    path = workdir / "docs/ARCHITECTURE.md"
+    text = path.read_text(encoding="utf-8")
+    start = text.index("It re-exports")
+    end = text.index("\n\n##", start)
+    deps = "`models`; `store`; `pagination`; `pricing`; `report`; `storage`."
+    if negate:
+        deps = deps.replace("`pagination`", "never `pagination`")
+    text = text[:start] + "\n\n- **Direct inventory dependencies:** " + deps + text[end:]
+    text = text.replace("and uses only the\nstandard library.", "of its own.\n\n**Dependencies:** None within `inventory`.")
+    path.write_text(text, encoding="utf-8")
+    result = run_check("T03", workdir)
+    if negate:
+        assert result.returncode == 1 and "internal dependency: pagination" in result.stdout
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_frozen_schedule_alternates_and_needs_three_pairs() -> None:
     assert MANIFEST["frozen"] is True
     assert list(TASKS) == ["T04", "T03", "T09"]

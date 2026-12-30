@@ -39,8 +39,8 @@ LOOKUP = ("inventory/store.py", "tests/test_store.py")
 SCOPES = {
     "T04": Scope(LOOKUP, replace=LOOKUP),
     "T03": Scope(MODULES, create=("docs/ARCHITECTURE.md",)),
-    "T09": Scope(MODULES + ("tests/test_store.py",), replace=("inventory/store.py",),
-                 create=("tests/test_reservations.py", "docs/RESERVATIONS.md")),
+    "T09": Scope(("inventory/models.py", "inventory/store.py", "tests/test_store.py"),
+                 replace=("inventory/store.py",), create=("tests/test_reservations.py", "docs/RESERVATIONS.md")),
 }
 
 # Existing files must still match the captured snapshot, with the comparison made in the
