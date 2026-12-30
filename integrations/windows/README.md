@@ -22,22 +22,22 @@ does not include the Windows host).
 
    ```powershell
    $workspace = Join-Path ([IO.Path]::GetTempPath()) ("tierly-" + [guid]::NewGuid())
-   $skills = Join-Path $workspace '.agents\skills'
-   New-Item -ItemType Directory -Path $skills -Force | Out-Null
+   New-Item -ItemType Directory -Path $workspace | Out-Null
    Copy-Item integrations/windows/example/*.py $workspace
-   Copy-Item skills/tierly (Join-Path $skills 'tierly') -Recurse
+   .\integrations\windows\install.ps1 -Workspace $workspace
    $scope = @('--workspace', $workspace, '--owned', 'labels.py', '--check', 'check_labels.py')
    python integrations/windows/run.py @scope --preflight
    ```
 
    Expect `"preflight": "passed"` and `"dispatched": false`. This verifies the two native
    file permission profiles without starting a model, running the example checker, or modifying either file.
-2. Invoke the host with the opt-in request and explicit pins:
+2. Invoke the host with `--execute`, the opt-in request, and explicit pins. The flag
+   authorizes the named edit and check; use normal chat for proposals.
 
    ```powershell
    $master = Read-Host 'Master model ID'
    $worker = Read-Host 'Distinct worker model ID'
-   python integrations/windows/run.py @scope --master $master --worker $worker `
+   python integrations/windows/run.py @scope --execute --master $master --worker $worker `
      'Use Tierly: Make label_key strip surrounding whitespace before lowercasing. Have the worker edit labels.py and run the approved check.'
    ```
 
@@ -58,6 +58,9 @@ does not include the Windows host).
    leave a partial edit. Cancellation request, acknowledgment, and terminal status are separate
    evidence. Without a terminal status, remote cancellation is unconfirmed. Nothing is
    automatically copied back, committed, or retried.
+
+For proposals, active-only use, and other installation layouts, see the
+[Windows quickstart](QUICKSTART.md).
 
 This is one opt-in Windows path, not support for the ordinary Codex subagent CLI, other hosts,
 or other operating systems. This gate does not measure savings. The frozen cost benchmark

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added a project-local PowerShell installer and Windows guide for native discovery and
+  file-based use. Scoped bridge runs now require `--execute` in addition to activation.
+- Updated the Tierly logo in the README and added a GitHub social preview image.
+
 - Updated installation, contribution, and security reporting guidance for the public repository.
 - Ignored local harness state and generated skill release archives.
 - Required trusted task eligibility for automatic worker selection. Unrepresentable cost

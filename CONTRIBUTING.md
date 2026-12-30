@@ -45,7 +45,8 @@ Do not attach private logs, credentials, working directories, or provider accoun
 ## Release checklist
 
 Maintainers verify the candidate from a clean export and test the Windows example's native
-preflight when the optional host changes. After approval, tag the verified `main` commit
+preflight when the optional host changes. Check discovery separately from model dispatch;
+report the exact harness version and level verified. After approval, tag the verified `main` commit
 and build the skill-only archive from that tag. For example:
 
 ```bash
@@ -56,3 +57,7 @@ Verify the three skill files and license in the archive, and attach its SHA-256 
 The GitHub source archive contains the optional Windows host. State the verified scope and
 mark previews as pre-releases. Do not claim savings without the paired benchmark or schedule
 paid runs or publish releases without approval.
+
+The README uses `assets/tierly-logo.png`. To update the repository's link preview, upload
+[`assets/tierly-social-preview.png`](assets/tierly-social-preview.png) under GitHub
+**Settings → General → Social preview**. Committing the image does not change that setting.

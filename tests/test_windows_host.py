@@ -18,15 +18,30 @@ import run as bridge  # noqa: E402
 
 
 @pytest.mark.parametrize("request_text", ["Review this", 'Quote: "Use Tierly: edit"', "Use Tierly: "])
-def test_normal_request_never_starts_host_or_reads_config(request_text, monkeypatch, capsys):
+@pytest.mark.parametrize("flags", [[], ["--execute"]])
+def test_normal_request_never_starts_host_or_reads_config(request_text, flags, monkeypatch, capsys):
     def forbidden(*args, **kwargs):
         pytest.fail("must not start host or consult config")
 
     monkeypatch.setattr(bridge, "Host", forbidden)
     monkeypatch.setattr(bridge.route, "load_config", forbidden)
     monkeypatch.setattr(bridge, "approved_file", forbidden)
-    assert bridge.main([request_text]) == 0
+    assert bridge.main([*flags, request_text]) == 0
     assert '"status": "not_activated"' in capsys.readouterr().out
+
+
+def test_activation_without_execute_never_starts_host_or_reads_config(monkeypatch, capsys):
+    def forbidden(*args, **kwargs):
+        pytest.fail("must not start host or consult config")
+
+    monkeypatch.setattr(bridge, "Host", forbidden)
+    monkeypatch.setattr(bridge.route, "load_config", forbidden)
+    monkeypatch.setattr(bridge, "approved_file", forbidden)
+    with pytest.raises(SystemExit) as error:
+        bridge.main(["--workspace", ".", "--owned", "owned.py", "--check", "check.py",
+                     "--master", "master", "--worker", "worker", "Use Tierly: Propose a change."])
+    assert error.value.code == 2
+    assert "require --execute" in capsys.readouterr().err
 
 
 @pytest.fixture()
