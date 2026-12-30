@@ -1,5 +1,9 @@
 # Tierly
 
+<p align="center">
+  <img src="assets/tierly-logo.png" width="400" alt="Tierly: plan, delegate, verify">
+</p>
+
 [![CI](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml/badge.svg)](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml)
 
 Tierly is an opt-in [Agent Skill](https://agentskills.io/specification) for delegating a bounded task. Your active model plans and reviews. When the harness supports safe delegation, a different model returns a proposal for the active model to verify. Worker edits and tests require separate authorization and native enforcement. Ordinary prompts use your existing workflow and do not read Tierly settings or start a worker.
@@ -43,10 +47,6 @@ harness discovered it; if discovery is unavailable, say so. Do not run a worker.
 ```
 
 If the harness cannot install files, copy the folder yourself. If its discovery rules are unclear, check its documentation rather than guessing a directory. On Windows, discovery and removal passed in Codex CLI, Pi, and Claude Code. OpenCode did not discover Tierly in the tested locations; use the file-based workflow there.
-
-<p align="center">
-  <img src="assets/tierly-logo.png" width="400" alt="Tierly: plan, delegate, verify">
-</p>
 
 ## Use Tierly
 
