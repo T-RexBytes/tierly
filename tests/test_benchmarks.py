@@ -104,6 +104,26 @@ def test_t03_recognizes_labeled_dependency_lists(tmp_path: Path, negate: bool) -
         assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize(("sentence", "field"), [
+    ("Defines the package-level API through `__all__`.", "Direct inventory dependencies: none."),
+    ("Defines the public interface of this package.", "**Depends on:** none."),
+])
+def test_t03_accepts_explicit_package_roles_and_no_deps(tmp_path: Path, sentence: str, field: str) -> None:
+    workdir = copy_fixture("T03", tmp_path, reference=True)
+    path = workdir / "docs/ARCHITECTURE.md"
+    text = path.read_text(encoding="utf-8")
+    start = text.index("The package exposes")
+    end = text.index("\n\n##", start)
+    explicit = " Direct inventory dependencies: `models`; `store`; `pagination`; `pricing`; `report`; `storage`."
+    text = text[:start] + sentence + explicit + text[end:]
+    start = text.index("`Category` holds")
+    end = text.index("\n\n##", start)
+    text = text[:start] + "Defines shared inventory data types: `Category` and `Item`. " + field + text[end:]
+    path.write_text(text, encoding="utf-8")
+    result = run_check("T03", workdir)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_frozen_schedule_alternates_and_needs_three_pairs() -> None:
     assert MANIFEST["frozen"] is True
     assert list(TASKS) == ["T04", "T03", "T09"]

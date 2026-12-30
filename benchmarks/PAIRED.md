@@ -209,3 +209,28 @@ A savings release requires at least three complete pairs for every frozen task, 
 passes by task class, no critical regressions, and at least 15% lower mean total estimated
 cost on the preselected delegation workloads. Include parent planning and review. Do not make
 a claim from partial, unknown, or unmatched data. Live checks still need explicit spend approval.
+
+## Repeated requests (separate, not yet qualified)
+
+Start each arm with the frozen T09 request. In the same master thread, after grading the
+first request, send this follow-up in both arms (add the activation prefix only in the
+Tierly arm):
+
+> Add `Store.reserved_quantity(sku, now) -> int`. Return the sum of unexpired reservations
+> for that SKU and raise `ValueError` for an unknown or removed SKU. Use only the supplied
+> time. Extend the reservation tests and design note without changing existing behavior.
+
+Freeze a separate follow-up grader before collecting runs. It must cover the first request's
+invariants, per-SKU counts, expiry at the boundary, release, and unknown or removed SKUs.
+Both arms start from fresh copies and use identical per-request file and check grants. Do not
+copy an output from one arm to the other. The worker receives only selected task inputs,
+not the master's thread; even in a repeated session, each Tierly request authorizes at most
+one worker.
+
+Verify the held master thread and both turn IDs. Use differences between confirmed
+cumulative usage snapshots for that thread, including cache counts, rather than summing
+cumulative totals. Missing final snapshots or inconsistent counts stay unknown. Retain failed
+first requests and any incurred usage; a follow-up that could not run is incomplete, not a
+zero-cost success. Report per-request quality and the combined two-request cost separately
+from the frozen single-request study. The current runner opens a fresh thread per case and
+must not be used as evidence of same-session savings.
