@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ REQUIRED_KEYS = (
     "permissions", "command", "task_prompt_sha256", "request_sha256", "routing_decision",
     "actual_dispatch", "parent_usage", "worker_usage", "failure", "latency_s",
     "total_estimated_cost_usd", "check_passed", "passed",
+    "fixture_sha256", "grader_before_sha256", "grader_after_sha256",
 )
 
 
@@ -42,6 +44,59 @@ def prompt_hash(prompt: str) -> str:
 
 def request_text(task_prompt: str, variant: str) -> str:
     return f"Use Tierly: {task_prompt}" if variant == "with_tierly" else task_prompt
+
+
+def _plain_mode(path: Path) -> int:
+    info = path.lstat()
+    if (stat.S_ISLNK(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError(f"benchmark inputs must not be links or reparse points: {path}")
+    return info.st_mode
+
+
+def _file_digest(path: Path) -> str:
+    if not stat.S_ISREG(_plain_mode(path)):
+        raise ValueError(f"benchmark input is not an ordinary file: {path}")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _tree_entries(root: Path, directory: Path) -> dict[str, str]:
+    if not stat.S_ISDIR(_plain_mode(directory)):
+        raise ValueError(f"benchmark input is not a directory: {directory}")
+    entries: dict[str, str] = {}
+    for path in directory.iterdir():
+        relative = path.relative_to(root).as_posix()
+        if stat.S_ISDIR(_plain_mode(path)):
+            entries[relative + "/"] = "directory"
+            entries.update(_tree_entries(root, path))
+        else:
+            entries[relative] = _file_digest(path)
+    return entries
+
+
+def _entries_digest(entries: dict[str, str]) -> str:
+    return prompt_hash(json.dumps(entries, sort_keys=True, separators=(",", ":")))
+
+
+def tree_digest(root: Path) -> str:
+    """Identify the exact fresh fixture, including additions and relative path changes."""
+    return _entries_digest(_tree_entries(root, root))
+
+
+def grader_digest(check: Path, task: str) -> str:
+    """Identify the frozen check and its repo-owned runner and hidden inputs."""
+    root = check.parent
+    if not stat.S_ISDIR(_plain_mode(root)):
+        raise ValueError(f"grader directory is not an ordinary directory: {root}")
+    entries = {check.name: _file_digest(check)}
+    if task in ("T04", "T09"):
+        helper = root / "_inventory_check.py"
+        entries[helper.name] = _file_digest(helper)
+        hidden = root / "hidden"
+        if not stat.S_ISDIR(_plain_mode(hidden)):
+            raise ValueError(f"hidden grader inputs must be a directory: {hidden}")
+        entries.update(_tree_entries(root, hidden / task))
+    return _entries_digest(entries)
 
 
 def load_task_set(path: Path = TASK_SET_PATH) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -68,9 +123,10 @@ def load_task_set(path: Path = TASK_SET_PATH) -> tuple[dict[str, Any], list[dict
         if not isinstance(task_id, str) or not task_id or task_id in seen:
             raise ValueError(f"invalid or duplicate frozen task id: {task_id!r}")
         seen.add(task_id)
-        task_file = next((BENCH_DIR / "tasks").glob(f"{task_id}-*.json"), None)
-        if task_file is None:
-            raise ValueError(f"frozen task has no task file: {task_id}")
+        task_files = list((BENCH_DIR / "tasks").glob(f"{task_id}-*.json"))
+        if len(task_files) != 1:
+            raise ValueError(f"expected exactly one frozen task file for {task_id}")
+        task_file = task_files[0]
         try:
             task = json.loads(task_file.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -87,8 +143,15 @@ def load_task_set(path: Path = TASK_SET_PATH) -> tuple[dict[str, Any], list[dict
             raise ValueError(f"frozen task {task_id} needs a role")
         if not isinstance(entry.get("expected"), str) or not entry["expected"].strip():
             raise ValueError(f"frozen task {task_id} needs an expected result")
+        try:
+            fixture_id = tree_digest(fixture)
+            grader_id = grader_digest(check, task_id)
+        except OSError as exc:
+            raise ValueError(f"cannot read frozen benchmark inputs for {task_id}: {exc}") from exc
         frozen.append({
             **entry,
+            "fixture_sha256": fixture_id,
+            "grader_sha256": grader_id,
             "fixture": task["fixture"],
             "check": task["check"],
             "title": task.get("title", task_id),
@@ -140,6 +203,9 @@ def record_template(task: str, variant: str, pair: int, position: int) -> dict[s
         "command": None,
         "task_prompt_sha256": None,
         "request_sha256": None,
+        "fixture_sha256": None,
+        "grader_before_sha256": None,
+        "grader_after_sha256": None,
         "routing_decision": {
             "route": None,
             "worker_selected": None,
@@ -178,6 +244,8 @@ def dry_run_text(manifest: dict[str, Any], entries: list[dict[str, Any]],
             f"- {entry['id']} [{entry['role']}] {entry['title']}",
             f"  fixture: benchmarks/fixtures/{entry['fixture']}",
             f"  check: benchmarks/{entry['check']}",
+            f"  fixture_sha256: {entry['fixture_sha256']}",
+            f"  grader_sha256: {entry['grader_sha256']}",
             f"  expected: {entry['expected']}",
             f"  task_prompt_sha256: {prompt_hash(entry['prompt'])}",
             f"  with_tierly request_sha256: {prompt_hash(request_text(entry['prompt'], 'with_tierly'))}",
@@ -242,8 +310,17 @@ def _check_dispatch(record: dict[str, Any]) -> str | None:
     if not isinstance(dispatch, dict) or not all(key in dispatch for key in DISPATCH_KEYS):
         return "actual_dispatch has missing fields"
     ran, status = dispatch["worker_ran"], dispatch["status"]
+    if ran is None and status == "unknown":
+        if record["variant"] != "with_tierly" or not routing["worker_selected"]:
+            return "unknown dispatch requires a treatment worker selection"
+        if record["failure"] is None or any(value is not None for value in (
+            dispatch["worker_model"], dispatch["effort"], record["worker_usage"],
+            record["total_estimated_cost_usd"],
+        )):
+            return "unknown dispatch must retain a failure with unknown worker details and cost"
+        return None
     if not isinstance(ran, bool):
-        return "actual_dispatch.worker_ran must be boolean"
+        return "actual_dispatch.worker_ran must be boolean except for unknown dispatch"
     if status not in ("ok", "not_dispatched", "failed", "cancelled", "denied"):
         return "invalid actual_dispatch.status"
     if (status == "ok" and not ran) or (status == "not_dispatched" and ran):
@@ -267,14 +344,14 @@ def _check_dispatch(record: dict[str, Any]) -> str | None:
     return None
 
 
-def _check_record(record: dict[str, Any], prompts: dict[str, str]) -> list[str]:
+def _check_record(record: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> list[str]:
     if not isinstance(record, dict):
         return ["must be a JSON object"]
     missing = [key for key in REQUIRED_KEYS if key not in record]
     if missing:
         return [f"missing keys {missing}"]
     task, variant, pair, position = (record[key] for key in ("task", "variant", "pair", "position"))
-    if not isinstance(task, str) or task not in prompts:
+    if not isinstance(task, str) or task not in tasks:
         return [f"task {task!r} is not in the frozen task set"]
     if variant not in VARIANTS:
         return [f"unknown variant {variant!r}"]
@@ -292,10 +369,17 @@ def _check_record(record: dict[str, Any], prompts: dict[str, str]) -> list[str]:
     if not (_nonblank(command) or (isinstance(command, list) and command
                                   and all(isinstance(arg, str) for arg in command))):
         errors.append("command must be a non-empty string or argument list")
-    for key, expected in (("task_prompt_sha256", prompt_hash(prompts[task])),
-                          ("request_sha256", prompt_hash(request_text(prompts[task], variant)))):
+    entry = tasks[task]
+    prompt = entry["prompt"]
+    for key, expected in (("task_prompt_sha256", prompt_hash(prompt)),
+                          ("request_sha256", prompt_hash(request_text(prompt, variant)))):
         if record[key] != expected:
             errors.append(f"{key} does not match the frozen {variant} request")
+    if record["fixture_sha256"] != entry["fixture_sha256"]:
+        errors.append("fixture_sha256 does not match the frozen fixture")
+    for key in ("grader_before_sha256", "grader_after_sha256"):
+        if record[key] != entry["grader_sha256"]:
+            errors.append(f"{key} does not match the frozen grader")
     dispatch_error = _check_dispatch(record)
     if dispatch_error:
         errors.append(dispatch_error)
@@ -326,11 +410,11 @@ def validate_records(
     records: list[dict[str, Any]], entries: list[dict[str, Any]],
 ) -> list[str]:
     """Reject invalid records or pair order; coverage_gaps checks completeness."""
-    prompts = {entry["id"]: entry["prompt"] for entry in entries}
+    tasks = {entry["id"]: entry for entry in entries}
     errors: list[str] = []
     groups: dict[tuple[str, int], list[dict[str, Any]]] = {}
     for index, record in enumerate(records, start=1):
-        invalid = _check_record(record, prompts)
+        invalid = _check_record(record, tasks)
         errors.extend(f"record {index}: {reason}" for reason in invalid)
         if not invalid:
             groups.setdefault((record["task"], record["pair"]), []).append(record)
@@ -377,13 +461,15 @@ def summarize_records(records: list[dict[str, Any]]) -> str:
         for variant in VARIANTS:
             rows = [row for row in records if row["task"] == task and row["variant"] == variant]
             passed = sum(row["passed"] for row in rows)
-            worker_calls = sum(row["actual_dispatch"]["worker_ran"] for row in rows)
+            worker_calls = sum(row["actual_dispatch"]["worker_ran"] is True for row in rows)
+            unknown_dispatch = sum(row["actual_dispatch"]["worker_ran"] is None for row in rows)
+            calls = f"{worker_calls} ({unknown_dispatch} unknown)" if unknown_dispatch else str(worker_calls)
             unknown = sum(row["total_estimated_cost_usd"] is None for row in rows)
             matched = [row["total_estimated_cost_usd"] for row in rows
                        if len(costs.get((task, row["pair"]), [])) == 2]
             mean = f"{sum(cost / len(matched) for cost in matched):.4f}" if matched else "unknown"
             lines.append(f"| {task} | {variant} | {len(rows)} | {passed}/{len(rows)} "
-                         f"| {len(matched)} | {mean} | {unknown} | {worker_calls} |")
+                         f"| {len(matched)} | {mean} | {unknown} | {calls} |")
     lines.append("\nUnmatched costs are not used for comparison; unknown is not counted as zero.")
     return "\n".join(lines)
 
@@ -410,19 +496,40 @@ def load_records(path: Path) -> list[dict[str, Any]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Plan or validate the paired benchmark offline.")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="print frozen tasks, alternating run order, and record schema")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true",
+                      help="print frozen tasks, alternating run order, and record schema")
+    mode.add_argument("--records", type=Path, help="validate and summarize a collected JSONL record file")
+    mode.add_argument("--fingerprint", metavar="TASK", help="hash the frozen grader for the given task")
+    parser.add_argument("--fixture-copy", type=Path,
+                        help="with --fingerprint, also hash the actual fresh fixture copy")
     parser.add_argument("--pairs", type=int, default=None,
-                        help=f"pairs per task for the dry-run schedule (default from manifest, min {MIN_PAIRS})")
-    parser.add_argument("--records", type=Path, default=None,
-                        help="validate and summarize a collected JSONL record file")
+                        help=f"pairs per task (default from manifest, min {MIN_PAIRS})")
     args = parser.parse_args(argv)
+    if args.fixture_copy is not None and args.fingerprint is None:
+        parser.error("--fixture-copy requires --fingerprint")
+    if args.pairs is not None and args.fingerprint is not None:
+        parser.error("--pairs does not apply to --fingerprint")
 
     try:
         manifest, entries = load_task_set()
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+    if args.fingerprint is not None:
+        entry = next((entry for entry in entries if entry["id"] == args.fingerprint), None)
+        if entry is None:
+            parser.error("--fingerprint needs a frozen task ID")
+        result = {"grader_sha256": entry["grader_sha256"]}
+        if args.fixture_copy is not None:
+            try:
+                result["fixture_sha256"] = tree_digest(args.fixture_copy)
+            except (OSError, ValueError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+        print(json.dumps(result))
+        return 0
 
     pairs = args.pairs if args.pairs is not None else manifest.get("pairs_per_task", MIN_PAIRS)
     if pairs < MIN_PAIRS:

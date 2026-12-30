@@ -29,6 +29,7 @@ def model(
     efforts: tuple[str, ...] = ("low", "medium"),
     available: object = True,
     permitted: object = True,
+    eligible: object = True,
 ) -> dict:
     data = {
         "id": model_id,
@@ -39,6 +40,8 @@ def model(
         data["available"] = available
     if permitted is not _MISSING:
         data["permitted"] = permitted
+    if eligible is not _MISSING:
+        data["task_eligible"] = eligible
     if input_rate is not _MISSING:
         data["input_usd_per_million"] = input_rate
     if output_rate is not _MISSING:
@@ -539,6 +542,32 @@ def test_catalog_filtered_cannot_override_explicit_denial(
     )
     assert decision["fallback_reason"] == "worker_unavailable"
     assert decision["worker_selected"] is False
+    assert not cfg.exists()
+
+
+@pytest.mark.parametrize("eligible", [_MISSING, False, None, "true", 1])
+def test_auto_needs_explicit_task_eligibility(cfg: Path, eligible: object) -> None:
+    entry = model(SMALL, eligible=eligible, available=_MISSING, permitted=_MISSING)
+    decision = route.resolve_route(ACTIVE, config_file=cfg, catalog=[active_entry(), entry],
+                                   catalog_filtered=True, **WORKLOAD)
+    assert decision["fallback_reason"] == "worker_task_eligibility_unavailable"
+    assert not cfg.exists()
+
+
+def test_auto_ignores_cheapest_model_if_not_qualified_for_task(cfg: Path) -> None:
+    catalog = [active_entry(), model(SMALL),
+               model("prov-a/cheaper", input_rate=0.01, output_rate=0.02, eligible=False)]
+    decision = route.resolve_route(ACTIVE, config_file=cfg, catalog=catalog, **WORKLOAD)
+    assert decision["worker_model"] == SMALL
+    assert not cfg.exists()
+
+
+@pytest.mark.parametrize("active_rate, tokens", [(10**400, 100), (1.0, 10**400), (1e308, 10**20)])
+def test_auto_unrepresentable_estimate_falls_back(cfg: Path, active_rate: int | float, tokens: int) -> None:
+    catalog = [active_entry(input_rate=active_rate), model(SMALL)]
+    decision = route.resolve_route(ACTIVE, config_file=cfg, catalog=catalog,
+                                   expected_input_tokens=tokens, expected_output_tokens=1)
+    assert decision["fallback_reason"] == "pricing_unavailable"
     assert not cfg.exists()
 
 

@@ -4,6 +4,10 @@
 
 - Updated installation, contribution, and security reporting guidance for the public repository.
 - Ignored local harness state and generated skill release archives.
+- Required trusted task eligibility for automatic worker selection. Unrepresentable cost
+  estimates now fall back instead of raising an error.
+- Added frozen fixture and grader fingerprints to paired records. Unconfirmed dispatch
+  stays unknown and cannot be priced as a no-op.
 
 ## [0.1.0-alpha.1](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.1) — 2026-12-30
 

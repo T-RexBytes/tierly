@@ -125,6 +125,9 @@ def paired_record(
         permissions=["Read", "Edit"], command=["host", "run", task],
         task_prompt_sha256=pb.prompt_hash(prompt),
         request_sha256=pb.prompt_hash(pb.request_text(prompt, variant)),
+        fixture_sha256=TASKS[task]["fixture_sha256"],
+        grader_before_sha256=TASKS[task]["grader_sha256"],
+        grader_after_sha256=TASKS[task]["grader_sha256"],
         parent_usage=dict.fromkeys(pb.USAGE_KEYS, 10),
         latency_s=1.2, total_estimated_cost_usd=cost, check_passed=True, passed=True,
     )
@@ -202,6 +205,9 @@ def test_rejects_wrong_order_and_control_drift() -> None:
     ("pair", 0, "positive integer"),
     ("position", True, "position must be"),
     ("request_sha256", "unrelated", "frozen"),
+    ("fixture_sha256", "unrelated", "frozen fixture"),
+    ("grader_before_sha256", None, "frozen grader"),
+    ("grader_after_sha256", "replaced", "frozen grader"),
     ("total_estimated_cost_usd", float("inf"), "finite"),
     ("parent_usage", None, "cost must be unknown"),
     ("parent_usage", {"input_tokens": 1}, "parent_usage"),
@@ -220,6 +226,65 @@ def test_rejects_missing_fields() -> None:
     record = paired_record()
     del record["actual_dispatch"]
     assert any("missing keys" in error for error in pb.validate_records([record], ENTRIES))
+
+
+def test_fixture_digest_matches_a_fresh_copy_but_not_extra_or_changed_files(tmp_path: Path) -> None:
+    workdir = copy_fixture("T03", tmp_path)
+    expected = TASKS["T03"]["fixture_sha256"]
+    assert pb.tree_digest(workdir) == expected
+    added = workdir / "inventory" / "extra.py"
+    added.write_text("pass\n", encoding="utf-8")
+    assert pb.tree_digest(workdir) != expected
+    added.unlink()
+    (workdir / "README.md").rename(workdir / "readme-other.md")
+    assert pb.tree_digest(workdir) != expected
+
+
+@pytest.mark.parametrize("relative", [
+    "check_t09.py", "_inventory_check.py", "hidden/T09/test_reservation_contract.py",
+])
+def test_grader_digest_includes_runner_and_hidden_tests(tmp_path: Path, relative: str) -> None:
+    source = BENCH / "checks"
+    root = tmp_path / "checks"
+    for name in ("check_t09.py", "_inventory_check.py", "hidden/T09/test_reservation_contract.py"):
+        file = root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / name, file)
+    assert pb.grader_digest(root / "check_t09.py", "T09") == TASKS["T09"]["grader_sha256"]
+    (root / relative).write_bytes(b"# modified\n")
+    assert pb.grader_digest(root / "check_t09.py", "T09") != TASKS["T09"]["grader_sha256"]
+
+
+def test_fingerprint_reads_actual_copy_offline(tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    workdir = copy_fixture("T03", tmp_path)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("no subprocess expected"))
+    args = ["--fingerprint", "T03", "--fixture-copy", str(workdir)]
+    assert pb.main(args) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "fixture_sha256": TASKS["T03"]["fixture_sha256"],
+        "grader_sha256": TASKS["T03"]["grader_sha256"],
+    }
+    (workdir / "README.md").write_bytes(b"changed bytes")
+    assert pb.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["fixture_sha256"] != TASKS["T03"]["fixture_sha256"]
+    assert pb.main(["--fingerprint", "T03", "--fixture-copy", str(workdir / "missing")]) == 2
+
+
+def test_preserves_unconfirmed_dispatch_without_pricing_it() -> None:
+    treatment = paired_record("T03", position=2, variant="with_tierly", cost=None,
+                              check_passed=False, passed=False, failure="lost turn/start reply")
+    treatment["routing_decision"].update(route="manual", worker_selected=True,
+                                         worker_model="active/worker", effort="low")
+    treatment["actual_dispatch"].update(worker_ran=None, status="unknown")
+    records = [paired_record("T03"), treatment]
+    assert pb.validate_records(records, ENTRIES) == []
+    assert "0 (1 unknown)" in pb.summarize_records(records)
+    treatment["total_estimated_cost_usd"] = 0.0
+    assert any("unknown dispatch" in reason for reason in pb.validate_records(records, ENTRIES))
+    treatment["total_estimated_cost_usd"] = None
+    treatment["actual_dispatch"]["status"] = "not_dispatched"
+    assert pb.validate_records(records, ENTRIES)
 
 
 @pytest.mark.parametrize("incomplete", [

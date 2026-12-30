@@ -8,7 +8,7 @@ model, effort, and permissions for both variants.
 Live runs need explicit spend approval. Start on Windows after a real worker has made scoped
 edits and run an approved test. Use the same master in both variants; only the baseline runs
 it alone. Do not count a proposal-only run as proof of worker execution. No live result or
-savings claim is recorded here yet. The retired pilot is summarized in the [README](../README.md).
+savings claim is recorded here yet.
 
 ## Frozen task set
 
@@ -74,8 +74,9 @@ decision; a routing selection is not proof that a worker ran.
 | `task`, `variant`, `pair`, `position` | Frozen task ID, variant, pair number, and 1/2 position in the pair |
 | `host`, `active_model`, `effort`, `permissions` | Equal controls for both variants in a pair |
 | `command`, `task_prompt_sha256`, `request_sha256` | Actual command and hashes of the verbatim task and the actual request, encoded as UTF-8 |
+| `fixture_sha256`, `grader_before_sha256`, `grader_after_sha256` | The actual fresh fixture copy and the grader inputs before and after the run, compared against the frozen checkout |
 | `routing_decision` | `route`, `worker_selected`, `worker_model`, `effort`, `fallback_reason` |
-| `actual_dispatch` | `worker_ran`, actual `worker_model` and `effort`, and `status` (`ok`, `failed`, `cancelled`, `denied`, or `not_dispatched`) |
+| `actual_dispatch` | `worker_ran`, actual `worker_model` and `effort`, and `status` (`ok`, `failed`, `cancelled`, `denied`, `not_dispatched`, or `unknown`) |
 | `parent_usage` | Parent `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` |
 | `worker_usage` | Worker usage with the same fields, or null if no worker ran or usage is unknown |
 | `failure` | Null on success, otherwise the observed failure category or message |
@@ -93,26 +94,41 @@ the empty shapes for `routing_decision`, `actual_dispatch`, and both usage objec
 worker that did not run, preserve the routing decision but set `actual_dispatch.worker_ran`
 to `false` and leave actual model, effort, and worker usage null. Use `not_dispatched` when
 no call was attempted, or the observed status for a failure, cancellation, or denial before
-dispatch. Do not guess whether it ran if host evidence is missing.
+dispatch. If a selected worker's dispatch is unconfirmed, use `status: "unknown"` and
+`worker_ran: null`. Leave its actual model, effort, usage, and total cost null, and record
+why the run failed. Do not retry or count that worker as a confirmed no-op.
 
 ## Collecting and checking results
 
-1. Run the preview steps above and keep the printed schedule.
-2. With spend approval, use the chosen compatible host integration for every pair. Launch each
-   scheduled run in order, recording the exact command, controls, routing decision, actual
-   dispatch, parent and worker usage including cache usage, failures, latency, total estimated
-   cost, and check result in one JSONL row per run. Run the frozen check script as
-   `python <check-script> <run-directory> benchmarks/fixtures/inventory` from the repository root.
-   Use host records for actual dispatch, not a
-   model's self-report. Keep raw logs local and redact sensitive command arguments.
-3. Validate and summarize offline; this makes no model calls:
+1. Use a clean checkout of one fixed commit. Run the preview steps above and save the schedule
+   and expected fingerprints. Immediately before each run, fingerprint the actual fresh copy
+   before installing the skill or adding host files. For example:
+
+   ```bash
+   python benchmarks/paired_benchmark.py --fingerprint T03 --fixture-copy <fresh-fixture-copy>
+   ```
+
+   Copy the observed `fixture_sha256` and `grader_sha256` into `fixture_sha256` and
+   `grader_before_sha256` in the record. Run `--fingerprint T03` again after the run and grade
+   to record `grader_after_sha256`. The grader digest covers the task check and, where used,
+   its shared runner and hidden suite. Keep the grading checkout immutable and outside the
+   edited workspace. Hashes detect differences; they do not enforce permissions or prove
+   what a model ran.
+2. With spend approval, use the same qualified host integration for every pair. Record the
+   command, controls, host dispatch and action evidence, both roles' usage including cache,
+   failures, latency, total cost, and check result for each run. Graders run submitted Python
+   for T04 and T09. Do not run them on worker output outside a qualified, network-disabled
+   sandbox that also contains the test process and its children. The intended grader arguments
+   are `<check-script> <run-directory> benchmarks/fixtures/inventory`. Use native host
+   evidence, not a model's self-report. Keep raw logs local and redact sensitive arguments.
+3. Validate and summarize from the original frozen checkout; this makes no model calls:
 
    ```bash
    python benchmarks/paired_benchmark.py --records results.jsonl
    ```
 
-   Validation checks the frozen prompts and task IDs, alternating pair order, equal controls,
-   and consistency of run outcomes. Exit 1 means invalid records; exit 2 means the file or
+   Validation checks the frozen prompts, task IDs and fingerprints, alternating pair order,
+   equal controls, and consistency of run outcomes. Exit 1 means invalid records; exit 2 means the file or
    arguments could not be read; exit 3 means incomplete coverage, unknown costs, or a deviation
    from the expected dispatch pattern. Exit 0 is not a release verdict; apply the checks below.
    Record which rates and date you used. If the host total already includes the worker,
