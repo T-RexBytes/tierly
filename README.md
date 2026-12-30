@@ -12,10 +12,10 @@ existing model, tools, and permissions. They do not read Tierly settings or star
 ## Install the preview
 
 On Windows, start with the [project install and smoke test](integrations/windows/QUICKSTART.md).
-Use a checkout or ZIP of the current `main` branch for the PowerShell installer. The
-published alpha below predates the installer; you can still copy its skill by hand.
+Use the full source ZIP from the release for the PowerShell installer or optional Codex/MXC
+bridge. Use the smaller skill ZIP for manual install.
 
-1. Download the skill ZIP from [v0.1.0-alpha.1](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.1)
+1. Download the skill ZIP from [v0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2)
    and verify it against the attached SHA-256 checksum. Or clone this repository and check out
    the release tag.
 2. Copy the full [`skills/tierly/`](skills/tierly/) folder into your host's Agent Skills

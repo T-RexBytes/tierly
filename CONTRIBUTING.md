@@ -50,10 +50,11 @@ report the exact harness version and level verified. After approval, tag the ver
 and build the skill-only archive from that tag. For example:
 
 ```bash
-git archive --format=zip --output=tierly-skill.zip v0.1.0-alpha.1 LICENSE skills/tierly
+git archive --format=zip --output=tierly-skill.zip HEAD LICENSE skills/tierly
+python scripts/validate_repo.py --skill-archive tierly-skill.zip
 ```
 
-Verify the three skill files and license in the archive, and attach its SHA-256 checksum.
+Run these commands at the exact release commit. Attach the verified ZIP and its SHA-256 checksum.
 The GitHub source archive contains the optional Windows host. State the verified scope and
 mark previews as pre-releases. Do not claim savings without the paired benchmark or schedule
 paid runs or publish releases without approval.

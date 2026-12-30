@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## [0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2) — 2026-12-30
 
+Windows-first preview. Skill discovery and removal were verified on Windows in Codex CLI,
+Pi, and Claude Code. Scoped execution remains limited to the optional one-file Codex/MXC
+bridge and now requires `--execute`. No broader execution or savings claim.
+
+- Check the release ZIP in Windows and Ubuntu CI: exact files, no extras, source bytes match.
 - Added a project-local PowerShell installer and Windows guide for native discovery and
   file-based use. Scoped bridge runs now require `--execute` in addition to activation.
 - Updated the Tierly logo in the README and added a GitHub social preview image.
-
 - Updated installation, contribution, and security reporting guidance for the public repository.
 - Ignored local harness state and generated skill release archives.
 - Required trusted task eligibility for automatic worker selection. Unrepresentable cost
