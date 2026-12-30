@@ -27,4 +27,6 @@ jobs:
           git archive --format=zip --output=tierly-skill-ci.zip HEAD LICENSE skills/tierly
           python scripts/validate_repo.py --skill-archive tierly-skill-ci.zip
       - run: python -m pytest -q
+      - name: Verify the offline proposal demo
+        run: python integrations/proof/cli.py demo --json | python integrations/proof/cli.py verify -
       - run: python benchmarks/paired_benchmark.py --dry-run

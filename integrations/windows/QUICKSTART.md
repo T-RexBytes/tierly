@@ -35,6 +35,15 @@ text does not load it. For updates, move the old `tierly` folder out of the skil
 copy the new folder, and restart. Remove just that folder to uninstall. Do not remove other
 skills or `~/.tierly/config.json` unless you also want to reset your own Tierly preferences.
 
+### If Codex reports a failed hook
+
+The portable Tierly install does not add or run Codex hooks. Use the failing event's
+hook source and command to identify its owner. For example, a user-level `PreToolUse`
+or `PostToolUse` command calling an Oh My Codex shim is managed by Oh My Codex,
+not Tierly. Troubleshoot that hook separately; reinstalling Tierly won't repair it.
+To test for a hook-free Tierly install, use a fresh disposable project and check that only
+`.agents/skills/tierly/` was added. Leave hook trust and sandbox settings unchanged.
+
 ## Try it without granting worker writes
 
 Start with a harmless named file in a disposable project. First send a normal request that

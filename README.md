@@ -10,6 +10,21 @@ Tierly is an opt-in [Agent Skill](https://agentskills.io/specification) for dele
 
 **Current release:** [v0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2), a Windows-first preview. The skill is portable; worker capabilities depend on the harness.
 
+## Try Tierly Proof from source
+
+**Delegate one bounded task, keep the primary model in charge, and see what actually ran.**
+The unreleased [Tierly Proof preview](integrations/proof/README.md) shows that workflow in
+under a minute. It runs offline, with no account, model, or project setup:
+
+```sh
+python integrations/proof/cli.py demo
+python integrations/proof/cli.py demo --json | python integrations/proof/cli.py verify -
+```
+
+The demo uses a synthetic proposal. The optional Windows source integration can also request
+one real, tool-free Codex proposal. The content-free receipt distinguishes replay, unverified
+dispatch, and an observed proposal. A receipt is not an attestation or proof of review.
+
 ## Install Tierly
 
 1. Download the skill ZIP from the [release](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2) and verify it against the attached SHA-256 checksum. Alternatively, check out the release tag and use [`skills/tierly/`](skills/tierly/).

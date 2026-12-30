@@ -31,6 +31,12 @@ does not include the Windows host).
 
    Expect `"preflight": "passed"` and `"dispatched": false`. This verifies the two native
    file permission profiles without starting a model, running the example checker, or modifying either file.
+   Run it directly from PowerShell, not as a shell tool inside another agent sandbox.
+   If the bridge reports `probe failed (exit ...)`, it could not verify the file grants.
+   A nested sandbox can prevent MXC from starting; retry the no-model preflight from
+   PowerShell with the same disposable workspace and keep the bridge's MXC checks enabled.
+   If it reports `did not enforce the expected file grants`, the probe observed a
+   permissions mismatch. In either case, don't run `--execute` until preflight passes.
 2. Invoke the host with `--execute`, the opt-in request, and explicit pins. The flag
    authorizes the named edit and check; use normal chat for proposals.
 
@@ -59,7 +65,9 @@ does not include the Windows host).
    evidence. Without a terminal status, remote cancellation is unconfirmed. Nothing is
    automatically copied back, committed, or retried.
 
-For proposals, active-only use, and other installation layouts, see the
+For an optional **tool-free proposal** through the native app server, see the
+[Tierly Proof preview](../proof/README.md#try-a-native-proposal-on-windows). It is separate
+from this edit/check command. For active-only use and other installation layouts, see the
 [Windows quickstart](QUICKSTART.md).
 
 This is one opt-in Windows path, not support for the ordinary Codex subagent CLI, other hosts,
