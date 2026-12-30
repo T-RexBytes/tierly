@@ -1,71 +1,31 @@
-# Code of conduct
+# Code of Conduct
 
-## Our pledge
+## Our commitment
 
-Everyone who uses, contributes to, or maintains Tierly has the right to participate free
-from harassment. We welcome people of all backgrounds, identities, and experience levels.
+Tierly welcomes users, contributors, and maintainers of all backgrounds, identities, and experience levels. Everyone should be able to participate without harassment or discrimination.
 
-## Our standards
+## Standards
 
-### Expected behavior
+- Treat others with respect. Critique the work, not the person.
+- Give and accept constructive feedback. Explain disagreements without insults or assumptions about intent.
+- Respect privacy and consent. Take responsibility for mistakes and correct them.
 
-- Be kind and respectful.
-- Give and accept constructive feedback.
-- Focus discussion on the work and its impact.
-- Take responsibility and correct mistakes when asked.
-
-### Unacceptable behavior
-
-- Harassment, threats, insults, or personal attacks.
-- Discriminatory or sexual language or imagery.
-- Publishing someone's private information without consent.
-- Deliberately disrupting discussions or other project work.
-- Any other conduct that a reasonable person would find intimidating or abusive.
+Harassment, threats, personal attacks, discriminatory or sexually inappropriate conduct, deliberate disruption, and publishing private information without consent are not acceptable.
 
 ## Scope
 
-This code applies in project spaces, including issues, pull requests, and other project
-communication. It also applies in public spaces when someone is representing Tierly or the project.
-
-## Enforcement responsibilities
-
-Project maintainers are responsible for explaining and enforcing this code. They may remove,
-edit, or reject comments and other contributions that violate it. Maintainers will explain
-enforcement decisions when appropriate.
+This code applies in Tierly project spaces, including issues, pull requests, and project communications. It also applies when someone publicly represents the project.
 
 ## Reporting
 
-If a project maintainer provides a private contact channel, use it for sensitive reports.
-On GitHub, you can [report abusive content or behavior privately to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
-Include a link to the relevant content if safe to do so. Do not post private details in a
-public issue or pull request. Maintainers handle reports they receive as confidentially
-as possible. Project security advisories are reserved for [technical vulnerabilities](SECURITY.md).
+Do not post sensitive reports in public issues or pull requests. If a maintainer has provided a private contact channel, you may use it. For abuse on GitHub, use [GitHub's private abuse reporting tools](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). You can report directly to GitHub if a maintainer is involved or you prefer not to contact the project.
 
-## Enforcement guidelines
+If safe, include what happened, when it happened, and a link to the relevant content. Share only what is needed to review the report. Maintainers handle reports they receive as confidentially as possible. Use the [Security policy](SECURITY.md) for technical vulnerabilities, not conduct reports.
 
-Maintainers will choose a response that fits the conduct and its impact.
+## Enforcement
 
-### Correction
-
-For a minor, isolated issue, the maintainer may explain what was inappropriate and ask the person
-to correct it.
-
-### Warning
-
-For repeated or more serious conduct, the maintainer may issue a clear warning and explain what
-must change.
-
-### Temporary ban
-
-For continued or serious violations, the maintainer may temporarily restrict participation in
-project spaces.
-
-### Permanent ban
-
-For a pattern of violations, harassment, or a serious breach of trust, the maintainer may
-permanently bar participation in project spaces.
+Maintainers may remove violating content or restrict participation. Responses can include a correction, a warning, a temporary restriction, or a permanent ban. The response depends on the severity, impact, and history of the conduct. Serious violations do not require a prior warning. Maintainers explain their decisions when appropriate without exposing private report details.
 
 ## Attribution
 
-This code is based on the
-[Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
+Adapted from the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).

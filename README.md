@@ -1,80 +1,78 @@
 # Tierly
 
-<img src="assets/tierly-logo.png" width="400" alt="Tierly: plan, delegate, verify">
-
 [![CI](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml/badge.svg)](https://github.com/T-RexBytes/tierly/actions/workflows/ci.yml)
 
-Tierly is an MIT-licensed, opt-in Agent Skill for delegating bounded work. The active model
-plans and reviews. A distinct worker proposes changes by default; it can edit and run a
-check only when you ask and the host enforces that scope. Ordinary prompts keep the host's
-existing model, tools, and permissions. They do not read Tierly settings or start a worker.
+Tierly is an opt-in [Agent Skill](https://agentskills.io/specification) for delegating a bounded task. Your active model plans and reviews. When the harness supports safe delegation, a different model returns a proposal for the active model to verify. Worker edits and tests require separate authorization and native enforcement. Ordinary prompts use your existing workflow and do not read Tierly settings or start a worker.
 
-## Install the preview
+**Current release:** [v0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2), a Windows-first preview. The skill is portable; worker capabilities depend on the harness.
 
-On Windows, start with the [project install and smoke test](integrations/windows/QUICKSTART.md).
-Use the full source ZIP from the release for the PowerShell installer or optional Codex/MXC
-bridge. Use the smaller skill ZIP for manual install.
+## Install Tierly
 
-1. Download the skill ZIP from [v0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2)
-   and verify it against the attached SHA-256 checksum. Or clone this repository and check out
-   the release tag.
-2. Copy the full [`skills/tierly/`](skills/tierly/) folder into your host's Agent Skills
-   directory. For example, use `<workspace>/.agents/skills/tierly/` on Codex CLI. Keep
-   `SKILL.md`, `references/config-and-routing.md`, and `scripts/route.py` together.
-3. Reload your host and explicitly ask for Tierly on a task:
+1. Download the skill ZIP from the [release](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2) and verify it against the attached SHA-256 checksum. Alternatively, check out the release tag and use [`skills/tierly/`](skills/tierly/).
+2. Copy the **entire `tierly` directory** into your harness's documented project skills directory. Do not copy only `SKILL.md` or add an extra `skills` level. The installed directory should contain:
 
    ```text
-   Use Tierly: Review the parser's input validation and propose a regression test.
-   Worker model: provider/model-id
-   If this host cannot delegate safely, continue on the active model without a worker.
+   tierly/
+   ├── SKILL.md
+   ├── references/config-and-routing.md
+   └── scripts/route.py
    ```
 
-   Replace `provider/model-id` with an available model distinct from the active model. Omit
-   that line to use a saved pin or automatic worker selection. Check the result for the model
-   and effort that actually ran. Selecting a worker is not proof that it ran.
+3. Reload the harness or start a new session in the project. Confirm that `tierly` appears in the skill list if the harness exposes one.
 
-To upgrade, replace the entire installed folder with one version and reload. To uninstall,
-remove the folder and reload. Delete `~/.tierly/config.json` separately only if you want to
-reset your preferences.
-
-## What your host needs to support
-
-| Workflow | Requirements |
+| Harness | Project destination |
 | --- | --- |
-| Install and load the skill | Agent Skills discovery. The skill adds no plugin, background service, or runtime dependency. The optional routing helper uses only Python's standard library. |
-| Delegate a proposal | Native worker model selection, bounded task inputs, and a timeout or cancellation. The active model reviews the proposal and applies any approved changes. |
-| Let a worker edit and test | Explicit authorization, exact file permissions, one approved check with sandboxed child processes, and host evidence of what ran. Start with the [optional Windows host](integrations/windows/README.md), which supports one existing file and one trusted Python check under native MXC. Use the full source archive or checkout for this path. |
+| Codex CLI or Pi | `<project>/.agents/skills/tierly/` |
+| Claude Code | `<project>/.claude/skills/tierly/` |
+| Another Agent Skills harness | `<its documented project skills directory>/tierly/` |
+| No compatible skill discovery | Open or attach [`SKILL.md`](skills/tierly/SKILL.md) and the [routing reference](skills/tierly/references/config-and-routing.md). This makes the instructions available but does not install a skill or add worker tools. |
 
-If your host does not discover Agent Skills, attach or open `SKILL.md` and its routing
-reference and use the instructions explicitly. This does not add worker tools to the host.
+The [Windows quickstart](integrations/windows/QUICKSTART.md) covers the optional PowerShell installer and tested harness versions. Use the full **Source code (zip)** for the installer; the smaller skill ZIP is sufficient for a manual copy. Installing the portable skill requires no Tierly plugin, service, credentials, or runtime dependencies. The optional routing helper uses Python's standard library.
 
-If the host cannot enforce required worker execution, Tierly stops before dispatch. It does
-not switch the active model or pretend to have delegated. The Windows integration has a
-live smoke result for one disposable fixture; the packaged example has a no-model scope
-preflight. Ordinary Codex subagents and other platforms are not qualified for scoped
-execution. Windows and Ubuntu CI run offline checks, not hosted model turns.
+### Ask your agent to install it
 
-## Model preferences and data
+Paste this into your agent with your project open:
 
-`~/.tierly/config.json` is optional. You can pin the orchestrator and worker or keep the
-orchestrator on `active` and choose the worker automatically. Auto selection requires a
-permitted host catalog, trusted task eligibility at the supported effort, and known pricing.
-The optional Windows host uses explicit pins; it does not infer eligibility from model names
-or prices. Routing never writes settings or overrides a conflicting pin. See the
-[config and routing reference](skills/tierly/references/config-and-routing.md) for the schema,
-precedence, and fallbacks.
+```text
+Install Tierly for this project from https://github.com/T-RexBytes/tierly.
+Follow the README's Install Tierly steps and use this harness's documented
+project skills directory. Copy the complete skills/tierly folder as tierly/.
+Do not change settings, permissions, or global files. If Tierly is already
+installed, ask before replacing it. Report the destination and whether the
+harness discovered it; if discovery is unavailable, say so. Do not run a worker.
+```
 
-Keep secrets out of settings and worker inputs. A worker should receive only the task brief
-and selected inputs, not the chat history or credentials. Delegate data only when you are
-allowed to share it with the worker's provider.
+If the harness cannot install files, copy the folder yourself. If its discovery rules are unclear, check its documentation rather than guessing a directory. On Windows, discovery and removal passed in Codex CLI, Pi, and Claude Code. OpenCode did not discover Tierly in the tested locations; use the file-based workflow there.
 
-## Contribute
+<p align="center">
+  <img src="assets/tierly-logo.png" width="400" alt="Tierly: plan, delegate, verify">
+</p>
 
-See the [contributor guide](CONTRIBUTING.md) to build and test changes, or open an
-[issue](https://github.com/T-RexBytes/tierly/issues) for bugs and feature requests. Report
-vulnerabilities privately using the [security policy](SECURITY.md). The
-[code of conduct](CODE_OF_CONDUCT.md) applies to all project spaces.
+## Use Tierly
 
-Lower total cost at equal quality has not been established for this preview. Use the
-[paired benchmark procedure](benchmarks/PAIRED.md) to evaluate it. See the
-[changelog](CHANGELOG.md) for release history and [LICENSE](LICENSE) for license terms.
+Once Tierly is available, make a direct request:
+
+```text
+Use Tierly: Review parser.py and propose one regression test. Do not edit files or run tests.
+If this harness cannot delegate safely, give me the proposal on the active model instead.
+```
+
+Add `Worker model: <model-id>` on its own line to request an available model distinct from the active model. Otherwise Tierly uses a saved pin or considers automatic selection when the harness provides trusted evidence of availability, permissions, suitability at the requested effort, and pricing. Tierly does not change your model pins or silently switch models. See [configuration and routing](skills/tierly/references/config-and-routing.md).
+
+A proposal worker gets only the selected task inputs and cannot use tools. The active model verifies the proposal and only applies changes the user has authorized. If no safe worker route is available, Tierly uses the active model only when you allow it; otherwise it stops before dispatch. Check the harness's action log for what ran. A selected model is not proof of dispatch.
+
+### Optional: scoped worker edits on Windows
+
+The [Codex/MXC bridge](integrations/windows/README.md) is separate from the portable skill. It supports one existing UTF-8 file and one trusted Python check in a disposable workspace. Run the no-model preflight first. A live run requires a direct Tierly request, `--execute`, and two distinct model pins. Installing the skill does not give ordinary Codex subagents or other harnesses these capabilities.
+
+## Upgrade or uninstall
+
+To upgrade, move the old `tierly` folder outside the skills directory and copy in the complete new version. To uninstall, remove only the installed `tierly` folder. Reload the harness after either change. Keep `~/.tierly/config.json` unless you also want to reset your Tierly preferences.
+
+## Project resources
+
+- [Contributing](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md) and [public issue tracker](https://github.com/T-RexBytes/tierly/issues)
+- [Changelog](CHANGELOG.md), [MIT license](LICENSE), and [paired benchmark method](benchmarks/PAIRED.md)
+
+CI runs offline checks. Skill discovery does not prove live delegation, and this preview does not establish lower total cost at equal quality.

@@ -1,26 +1,21 @@
 # Contributing to Tierly
 
-Bug reports, documentation, regression tests, and host compatibility reports are welcome.
-Use [GitHub Issues](https://github.com/T-RexBytes/tierly/issues) for public discussion. For
-vulnerabilities, follow the [security policy](SECURITY.md) instead. All contributors are
-expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+Documentation, fixes, regression tests, and harness compatibility reports are welcome. Use [GitHub Issues](https://github.com/T-RexBytes/tierly/issues) for public reports and proposals. Report vulnerabilities privately under the [Security policy](SECURITY.md). The [Code of Conduct](CODE_OF_CONDUCT.md) applies to all contributions.
 
-## Find the right place to change
+## Project boundaries
 
-- [`skills/tierly/`](skills/tierly/) is the portable installable skill. Keep the package
-  harness-agnostic, opt-in, and free of new runtime dependencies.
-- [`integrations/windows/`](integrations/windows/) is the separate, optional Windows host.
-  A host-specific capability never becomes a requirement for the portable skill.
-- [`tests/`](tests/) holds product regressions. Keep tests and CI free of live model calls.
-- [`benchmarks/PAIRED.md`](benchmarks/PAIRED.md) defines the comparison procedure. Do not
-  change frozen tasks or fixtures while collecting evidence.
+| Path | Responsibility |
+| --- | --- |
+| [`skills/tierly/`](skills/tierly/) | Portable Agent Skill, routing reference, and read-only selection helper. Keep it opt-in and free of new runtime dependencies. |
+| [`integrations/windows/`](integrations/windows/) | Optional installer and Windows bridge. Do not make them prerequisites for the portable skill. |
+| [`tests/`](tests/) | Product regressions. Keep CI and the test suite free of live model calls. |
+| [`benchmarks/`](benchmarks/) | Matched cost and quality comparisons. Follow the [paired benchmark procedure](benchmarks/PAIRED.md) and do not change frozen inputs mid-study. |
 
-See [AGENTS.md](AGENTS.md) for the behavioral contract. Changes to routing or execution
-should include a regression test and update the relevant skill documentation.
+Read [AGENTS.md](AGENTS.md) before editing. Normal requests must remain unchanged. Do not replace native permission enforcement with prompts or weaken the worker scope for compatibility.
 
-## Test locally
+## Develop and test
 
-Run from the repository root with Python 3.10 or newer. CI currently uses Python 3.12.
+Run from the repository root with Python 3.10 or newer. CI uses Python 3.12.
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -29,36 +24,24 @@ python -m pytest -q
 python benchmarks/paired_benchmark.py --dry-run
 ```
 
-For host changes, use a disposable workspace and report the host version, OS, and observed
-result. Keep a dry run, no-model preflight, live run, and paid benchmark clearly separate.
-Do not attach private logs, credentials, working directories, or provider account details.
+Use a disposable workspace for host tests. In compatibility reports, include the Tierly revision, Windows and harness versions, and what you verified: discovery, no-model preflight, proposal dispatch, or scoped edit and check. These results are not interchangeable. Do not attach credentials, private logs, provider account details, or workspace contents.
 
 ## Submit a pull request
 
-1. Fork or branch from `main`. Keep a pull request focused on one change.
-2. Explain what changed, why it matters, and which checks you ran. For documentation-only
-   changes, check that examples and links still work.
-3. Open the pull request against `main`. GitHub requires the branch to be up to date, the
-   Windows and Ubuntu CI checks to pass, and review conversations to be resolved. These
-   rules apply to maintainers too.
+1. Branch from `main`. Keep the change focused and explain what problem it solves.
+2. Add a regression test for behavior changes. Update the relevant guide when installation, routing, or permissions change. For documentation, check links and examples.
+3. Include the checks you ran and any limits you did not test. Open the PR against `main`.
+4. Keep the branch current, wait for the required Windows and Ubuntu checks to pass, and resolve review conversations before merging.
 
 ## Release checklist
 
-Maintainers verify the candidate from a clean export and test the Windows example's native
-preflight when the optional host changes. Check discovery separately from model dispatch;
-report the exact harness version and level verified. After approval, tag the verified `main` commit
-and build the skill-only archive from that tag. For example:
+Maintainers verify a clean export and run the native Windows example's no-model preflight when the optional bridge changes. Publish only after approval and passing CI on `main`. From the exact approved commit, build and verify the skill ZIP:
 
 ```bash
 git archive --format=zip --output=tierly-skill.zip HEAD LICENSE skills/tierly
 python scripts/validate_repo.py --skill-archive tierly-skill.zip
 ```
 
-Run these commands at the exact release commit. Attach the verified ZIP and its SHA-256 checksum.
-The GitHub source archive contains the optional Windows host. State the verified scope and
-mark previews as pre-releases. Do not claim savings without the paired benchmark or schedule
-paid runs or publish releases without approval.
+Tag that commit and attach the verified ZIP and SHA-256 checksum. The GitHub source archive contains the installer and optional Windows bridge. Mark previews as prereleases and document only the scope verified. Ask before paid runs; do not claim savings without the matched benchmark evidence.
 
-The README uses `assets/tierly-logo.png`. To update the repository's link preview, upload
-[`assets/tierly-social-preview.png`](assets/tierly-social-preview.png) under GitHub
-**Settings → General → Social preview**. Committing the image does not change that setting.
+To update the repository's link preview, upload [`assets/tierly-social-preview.png`](assets/tierly-social-preview.png) under GitHub **Settings → General → Social preview**. The image in the README is separate from that setting.
