@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal
 import hashlib
 import json
 import stat
@@ -478,6 +479,48 @@ def summarize_records(records: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def mechanical_gate(records: list[dict[str, Any]], entries: list[dict[str, Any]], pairs: int) -> tuple[int, str]:
+    """Screen a complete, already validated study; never issue a release verdict."""
+    keys = ("task", "pair", "variant", "position")
+    order = [tuple(row[key] for key in keys) for row in build_schedule(entries, pairs)]
+    if [tuple(row[key] for key in keys) for row in records] != order:
+        return 3, "Inconclusive: records do not match the complete declared schedule in order."
+    pricing = records[0].get("pricing")
+    if (not isinstance(pricing, dict) or not all(_nonblank(pricing.get(key))
+                                                 for key in ("basis", "date", "source", "sha256"))
+            or any(row.get("pricing") != pricing for row in records)):
+        return 3, "Inconclusive: the mechanical screen requires one dated rate snapshot for all runs."
+    before, after = VARIANTS
+    delegated = {entry["id"] for entry in entries if entry["role"] != "tiny"}
+    passes = {task["id"]: dict.fromkeys(VARIANTS, 0) for task in entries}
+    costs = dict.fromkeys(VARIANTS, Decimal(0))
+    for row in records:
+        task, variant = row["task"], row["variant"]
+        cost = row["total_estimated_cost_usd"]
+        if cost is None:
+            return 3, "Inconclusive: at least one run has unknown cost."
+        passes[task][variant] += row["passed"]
+        if task in delegated:
+            costs[variant] += Decimal(str(cost))
+    if costs[before] <= 0:
+        return 3, "Inconclusive: delegated baseline cost is not positive."
+    savings = (1 - costs[after] / costs[before]) * 100
+    lines = [f"Delegated workloads: {savings:.2f}% lower mean total estimated cost.",
+             "Tiny tasks are excluded from the savings calculation, not the quality screen."]
+    regressed = [task for task, counts in passes.items() if counts[after] < counts[before]]
+    no_passes = [task for task, counts in passes.items() if counts[before] == counts[after] == 0]
+    if regressed:
+        lines.append("Failed quality screen: fewer treatment passes for " + ", ".join(regressed) + ".")
+    if no_passes:
+        lines.append("Failed quality screen: neither variant passed " + ", ".join(no_passes) + ".")
+    if savings < 15:
+        lines.append("Failed cost screen: less than 15% lower estimated cost.")
+    if regressed or no_passes or savings < 15:
+        return 4, "\n".join(lines)
+    lines.append("Mechanical screen met. Source review and critical-regression review are still required.")
+    return 0, "\n".join(lines)
+
+
 def load_records(path: Path) -> list[dict[str, Any]]:
     """Read a JSONL record file."""
     records: list[dict[str, Any]] = []
@@ -509,7 +552,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --fingerprint, also hash the actual fresh fixture copy")
     parser.add_argument("--pairs", type=int, default=None,
                         help=f"pairs per task (default from manifest, min {MIN_PAIRS})")
+    parser.add_argument("--gate", action="store_true", help="with --records, screen full-study cost and check outcomes")
     args = parser.parse_args(argv)
+    if args.gate and args.records is None:
+        parser.error("--gate requires --records")
     if args.fixture_copy is not None and args.fingerprint is None:
         parser.error("--fixture-copy requires --fingerprint")
     if args.pairs is not None and args.fingerprint is not None:
@@ -562,7 +608,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Inconclusive for savings: worker dispatch differs from the frozen plan for "
                   f"{', '.join(route_gaps)}.\n")
         print(summarize_records(records))
-        return 3 if gaps or unknown or route_gaps else 0
+        if gaps or unknown or route_gaps:
+            return 3
+        if args.gate:
+            code, verdict = mechanical_gate(records, entries, pairs)
+            print("\n" + verdict)
+            return code
+        return 0
 
     try:
         schedule = build_schedule(entries, pairs)
