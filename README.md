@@ -1,3 +1,5 @@
+# Tierly
+
 <p align="center">
   <img src="assets/tierly-logo.png" width="400" alt="Tierly: plan, delegate, verify">
 </p>
