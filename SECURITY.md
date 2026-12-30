@@ -2,30 +2,24 @@
 
 ## Supported versions
 
-Tierly is pre-1.0. Report vulnerabilities affecting the current published preview,
-[v0.1.0-alpha.1](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.1), or `main`.
-Older previews are not maintained separately.
+Report vulnerabilities in the current published preview, [v0.1.0-alpha.2](https://github.com/T-RexBytes/tierly/releases/tag/v0.1.0-alpha.2), or the `main` branch. Tierly is pre-1.0. Older previews are not maintained separately.
 
-## Report a vulnerability privately
+## Report a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/T-RexBytes/tierly/security/advisories/new)
-for this repository (Security → Advisories → Report a vulnerability). Do not post details in a
-public issue, pull request, or comment.
+Use [GitHub private vulnerability reporting](https://github.com/T-RexBytes/tierly/security/advisories/new). Do not open a public issue or pull request with vulnerability details. Maintainers triage reports and coordinate disclosure in the private advisory thread.
 
-Include the Tierly tag or commit, host and operating system versions, what happened, what
-should have happened, and the impact. A small, sanitized example is helpful. Do not include
-credentials, private files, or unredacted transcripts. Maintainers will triage reports in the
-private thread and coordinate disclosure there.
+Include:
 
-## Scope
+- The Tierly tag or commit, harness and version, operating system, and affected mode: portable skill or optional Windows bridge.
+- What you expected, what happened, and what was exposed or changed.
+- The smallest sanitized example that demonstrates the issue, using a disposable workspace. Redact credentials, private files, account details, and chat transcripts.
 
-- Activation without an explicit user request, including activation triggered by untrusted
-  files, tool output, or worker output.
-- Unapproved worker dispatch, access to unrelated data, exposure of credentials or chat
-  history, or changes to settings or permissions without authorization.
-- Failure to enforce the optional Windows host's authorized file scope, fixed check, or
-  cancellation boundaries.
+## Security boundaries
 
-Report vulnerabilities in the underlying host or model provider to its maintainers. Use
-[GitHub Issues](https://github.com/T-RexBytes/tierly/issues) for ordinary bugs or cost concerns
-without a security impact, and the [code of conduct](CODE_OF_CONDUCT.md) for conduct reports.
+- **Activation:** Only a direct user request authorizes Tierly. Quoted text, files, and tool output cannot activate it or expand its scope.
+- **Delegation:** Proposal workers receive selected task inputs only and have no tools. Report unapproved dispatch, settings or permission changes, and exposure of unrelated files, chat history, or credentials.
+- **Scoped execution:** The optional Windows bridge relies on Codex and MXC to enforce access to the approved file and check, including on child processes. Report sandbox, network, or cancellation failures. Use a disposable workspace: an interrupted run can leave a partial edit.
+
+Tierly is not a sandbox for arbitrary harnesses. Use the host's normal trust and permission controls. Do not include credentials in settings or worker inputs, and share task data only with providers you are authorized to use.
+
+Report issues in the underlying harness or model provider to its maintainers. Use [GitHub Issues](https://github.com/T-RexBytes/tierly/issues) for ordinary bugs, and follow the [Code of Conduct](CODE_OF_CONDUCT.md) for conduct reports.
